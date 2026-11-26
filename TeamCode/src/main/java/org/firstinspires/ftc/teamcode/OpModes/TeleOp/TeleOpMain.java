@@ -32,9 +32,9 @@ public class TeleOpMain extends OpMode {
         //rob.servo.setPosition(gamepad1.right_trigger);
 
         if (gamepad1.right_trigger > 0.1) {
-            rob.LaunchMotor.setPower(gamepad1.right_trigger);
+            rob.NectarMotor.setPower(gamepad1.right_trigger);
         }else{
-            rob.LaunchMotor.setPower(0);
+            rob.NectarMotor.setPower(0);
         }
 
         telemetry.addData("Gamepad 1 - Right Trigger Value:", gamepad1.right_trigger);
