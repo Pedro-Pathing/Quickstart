@@ -12,8 +12,9 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class IntakePackage {
-    DcMotor intake;
-    Servo flower;
+    private DcMotor intake;
+    private Servo flowerLeft;
+    private Servo flowerRight;
     private final double DOWN = 1;
     private final double UP = 0;
     Telemetry telemetry;
@@ -23,17 +24,21 @@ public class IntakePackage {
 
     public IntakePackage(HardwareMap hardwareMap, Gamepad gamepad, Telemetry telemetry) {
         this.intake = hardwareMap.get(DcMotorEx.class,"intake");
-        this.flower = hardwareMap.get(Servo.class, "flower");
+        this.flowerLeft = hardwareMap.get(Servo.class, "flowerLeft");
+        this.flowerRight = hardwareMap.get(Servo.class, "flowerRight");
+        flowerRight.setDirection(Servo.Direction.REVERSE);
         this.gamepad = gamepad;
         this.telemetry = telemetry;
     }
 
     public void update() {
-        intake.setPower(gamepad.right_trigger - gamepad.left_trigger);
+        intake.setPower(gamepad.right_trigger - gamepad.left_trigger); //Change to flower down, start intake?
         if(gamepad.rightBumperWasPressed()) {
-            flower.setPosition(1);
+            flowerLeft.setPosition(1);
+            flowerRight.setPosition(1);
         } else if(gamepad.leftBumperWasPressed()) {
-            flower.setPosition(0);
+            flowerLeft.setPosition(0);
+            flowerRight.setPosition(0);
         }
 
         telemetry.addData("Intake Power", intake.getPower());
@@ -68,12 +73,13 @@ public class IntakePackage {
         return Command.build()
                 .setStart(() -> {
                     // executed on start
-                    flower.setPosition(DOWN);
+                    flowerLeft.setPosition(DOWN);
+                    flowerRight.setPosition(DOWN);
                 })
                 .setExecute(() -> {
                 })
                 .setDone(() -> {
-                    return flower.getPosition() <= 0.2; // 5 seconds pass
+                    return flowerLeft.getPosition() <= 0.2 && flowerRight.getPosition() <= 0.2; // 5 seconds pass
                 })
                 .setEnd((endCondition) -> {
                     //flower.setPosition(0);
@@ -85,12 +91,13 @@ public class IntakePackage {
         return Command.build()
                 .setStart(() -> {
                     // executed on start
-                    flower.setPosition(UP);
+                    flowerLeft.setPosition(UP);
+                    flowerRight.setPosition(UP);
                 })
                 .setExecute(() -> {
                 })
                 .setDone(() -> {
-                    return flower.getPosition() >= 0.8; //flower.getPosition() <= 0.2 && flower.getPosition() >= 0;
+                    return flowerLeft.getPosition() >= 0.8 && flowerRight.getPosition() >= 0.8; //flower.getPosition() <= 0.2 && flower.getPosition() >= 0;
                 })
                 .setEnd((endCondition) -> {
                     //flower.setPosition(0);
