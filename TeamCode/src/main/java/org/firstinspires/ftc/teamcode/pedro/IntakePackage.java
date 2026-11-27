@@ -14,9 +14,13 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class IntakePackage {
     DcMotor intake;
     Servo flower;
+    private final double DOWN = 1;
+    private final double UP = 0;
     Telemetry telemetry;
     Gamepad gamepad;
     Command runIntakeFor;
+
+
     public IntakePackage(HardwareMap hardwareMap, Gamepad gamepad, Telemetry telemetry) {
         this.intake = hardwareMap.get(DcMotorEx.class,"intake");
         this.flower = hardwareMap.get(Servo.class, "flower");
@@ -59,20 +63,37 @@ public class IntakePackage {
 
     }
 
-    public Command runFlower() {
+    public Command armDown() {
 
         return Command.build()
                 .setStart(() -> {
                     // executed on start
-                    flower.setPosition(1);
+                    flower.setPosition(DOWN);
                 })
                 .setExecute(() -> {
                 })
                 .setDone(() -> {
-                    return gamepad.rightBumperWasPressed();
+                    return flower.getPosition() <= 0.2; // 5 seconds pass
                 })
                 .setEnd((endCondition) -> {
-                    flower.setPosition(0);
+                    //flower.setPosition(0);
+                });
+
+    }
+    public Command armUp() {
+
+        return Command.build()
+                .setStart(() -> {
+                    // executed on start
+                    flower.setPosition(UP);
+                })
+                .setExecute(() -> {
+                })
+                .setDone(() -> {
+                    return flower.getPosition() >= 0.8; //flower.getPosition() <= 0.2 && flower.getPosition() >= 0;
+                })
+                .setEnd((endCondition) -> {
+                    //flower.setPosition(0);
                 });
 
     }

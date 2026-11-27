@@ -17,7 +17,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 @Autonomous
-public class AutoPathBlueAndRed extends LinearOpMode {
+public class AutoPathBlueAndRedMeet1 extends LinearOpMode {
 
     private Follower follower;
     private LauncherPackage launcher;
