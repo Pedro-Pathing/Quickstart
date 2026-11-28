@@ -6,6 +6,7 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 
 import com.pedropathing.ivy.Command;
 import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -16,12 +17,13 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class LauncherPackage {
 
-    private DcMotorEx launcher;
-    private Servo hood;
-    private Servo turret;
-    private Servo angular;
-    private CRServo feeder;
-    private CRServo back_feed;
+    private DcMotorEx pollLauncher;
+    private DcMotorEx nectLauncher;
+    private Servo pollTurret;
+    private Servo nectTurret;
+    //private Servo angular;
+    private DcMotor feeder;
+    //private CRServo back_feed;
     private double velocity = 1700;
 
     private Gamepad gamepad;
@@ -32,24 +34,30 @@ public class LauncherPackage {
 
 
     public LauncherPackage(HardwareMap hardwareMap, Gamepad gamepad, Telemetry telemetry, Aim aim, Constants.TeleopMode teleopMode) {
-        this.launcher = hardwareMap.get(DcMotorEx.class,"launcher");
+        this.pollLauncher = hardwareMap.get(DcMotorEx.class,"pollLauncher");
+        this.nectLauncher = hardwareMap.get(DcMotorEx.class, "nectLauncher");
 //        this.hood = hardwareMap.get(Servo.class, "hood");
-        this.turret = hardwareMap.get(Servo.class, "turret");
-        this.feeder = hardwareMap.get(CRServo.class, "feeder");
-        this.back_feed = hardwareMap.get(CRServo.class, "back_feed");
-        this.angular = hardwareMap.get(Servo.class, "angular");
+        this.pollTurret = hardwareMap.get(Servo.class, "pollTurret");
+        this.nectTurret = hardwareMap.get(Servo.class, "nectTurret");
+        this.feeder = hardwareMap.get(DcMotor.class, "feeder");
+        feeder.setDirection(DcMotorSimple.Direction.REVERSE);
+        //this.back_feed = hardwareMap.get(CRServo.class, "back_feed");
+        //this.angular = hardwareMap.get(Servo.class, "angular");
         this.gamepad = gamepad;
         this.telemetry = telemetry;
         this.aim = aim;
 
         this.teleGoLaunch = totalLaunch();
-        turret.setDirection(Servo.Direction.REVERSE);
-        turret.setPosition(.5);
-        this.angular.setPosition(0.5);
-        back_feed.setDirection(DcMotorSimple.Direction.REVERSE);
+        pollTurret.setDirection(Servo.Direction.REVERSE);
+        pollTurret.setPosition(.5);
+        nectTurret.setDirection(Servo.Direction.REVERSE);
+        nectTurret.setPosition(.5);
+        //this.angular.setPosition(0.5);
+        //back_feed.setDirection(DcMotorSimple.Direction.REVERSE);
 
 
     }
+
 
     public Command angle() {
         return Command.build()
@@ -57,7 +65,7 @@ public class LauncherPackage {
                     // executed on start
                 })
                 .setExecute(() -> {
-                    angular.setPosition(0.5);
+                    //angular.setPosition(0.5);
                 })
                 .setDone(() -> {
                     // return true to end the command
@@ -71,18 +79,20 @@ public class LauncherPackage {
                     // executed on start
                 })
                 .setExecute(() -> {
-                    launcher.setVelocity(velocity);
+                    pollLauncher.setVelocity(velocity);
+                    nectLauncher.setVelocity(velocity);
                 })
                 .setDone(() -> {
                     // return true to end the command
-                    return (Math.abs(launcher.getVelocity() - velocity) < 50);
+                    return (Math.abs(pollLauncher.getVelocity() - velocity) < 50 && Math.abs(nectLauncher.getVelocity() - velocity) < 50);
                 });
     }
 
     public Command stopLaunching() {
         return Command.build()
                 .setStart(() -> {
-                    launcher.setVelocity(0);
+                    pollLauncher.setVelocity(0);
+                    nectLauncher.setVelocity(0);
                 })
                 .setExecute(() -> {
 
@@ -99,7 +109,7 @@ public class LauncherPackage {
                 .setStart(() -> {
                     // executed on start
                     feeder.setPower(1);
-                    back_feed.setPower(1);
+                    //back_feed.setPower(1);
                 })
                 .setExecute(() -> {
                 })
@@ -114,7 +124,7 @@ public class LauncherPackage {
                 .setStart(() -> {
                     // executed on start
                     feeder.setPower(0);
-                    back_feed.setPower(0);
+                    //back_feed.setPower(0);
                 })
                 .setExecute(() -> {
                 })
@@ -174,15 +184,16 @@ public class LauncherPackage {
         // if positive move to the right
         double k_p = 0.0005; //0.0001
         double movement = k_p * error;
-        double pos = turret.getPosition() + movement;
+        double pos = pollTurret.getPosition() + movement;
         pos = Math.max(Math.min(pos, 1), 0);
 
-        turret.setPosition(pos);
+        pollTurret.setPosition(pos);
+        nectTurret.setPosition(pos);
     }
 
     public void update() {
         correctTurret();
-        angular.setPosition(0.5);
+        //angular.setPosition(0.5);
 
         if (gamepad.yWasPressed()) {
             if (teleGoLaunch.isScheduled()) {
@@ -197,15 +208,16 @@ public class LauncherPackage {
             if(teleGoLaunch.isScheduled()) {
                 teleGoLaunch.cancel();
             }
-            launcher.setVelocity(0);
+            pollLauncher.setVelocity(0);
+            nectLauncher.setVelocity(0);
             feeder.setPower(0);
-            back_feed.setPower(0);
+            //back_feed.setPower(0);
         }
 
         if(gamepad.aWasPressed()) {
 
-            feeder.setPower(-1);
-            back_feed.setPower(1);
+            feeder.setPower(1);
+            //back_feed.setPower(1);
         }
 
         if (gamepad.dpadDownWasPressed()) {
@@ -223,7 +235,8 @@ public class LauncherPackage {
         }
 
         telemetry.addLine("launcher.update");
-        telemetry.addData("turret position: ","%.2f", turret.getPosition());
+        telemetry.addData("pollTurret position: ","%.2f", pollTurret.getPosition());
+        telemetry.addData("nectTurret position: ","%.2f", nectTurret.getPosition());
         telemetry.addData("velocity: ", "%.0f", velocity);
     }
 }
