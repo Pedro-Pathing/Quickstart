@@ -46,11 +46,11 @@ public class StarterBotTeleOp extends OpMode {
 
     private final MecanumDrive drive = new MecanumDrive();
     double targetRPM;
-
+    double distanceInInches;
     double error = 0;
-    double goalX = -1.5;
+    double goalX = 0;
     double forward, strafe, rotate;
-    double kp = 0.035; // TODO: this might be too high 24 nov
+    double kp = 0.03; // TODO: this might be too high 24 nov
     double kd = 0.002; // TODO: tune this 24 nov
     double lastError = 0;
     double curTime = 0;
@@ -120,12 +120,12 @@ public class StarterBotTeleOp extends OpMode {
 
     @Override
     public void init_loop() {
-        if (gamepad1.bWasPressed()) {
+        if (gamepad1.xWasPressed()) {
             limelight.pipelineSwitch(8); // AprilTag pipeline
-            telemetry.addLine("Pipeline 8 - Red Goal");
-        } else if (gamepad1.xWasPressed()) {
+            telemetry.addLine("Pipeline 8 - Blue Goal");
+        } else if (gamepad1.bWasPressed()) {
             limelight.pipelineSwitch(9);
-            telemetry.addLine("Pipeline 9 - Blue Goal");
+            telemetry.addLine("Pipeline 9 - Red Goal");
         }
     }
 
@@ -145,13 +145,19 @@ public class StarterBotTeleOp extends OpMode {
 
 
         // TODO: Decide on a way to contorl fwd / rev on the intake
-        // intakePower = gamepad1.right_trigger; // - gamepad1.left_trigger;
+        if (gamepad1.left_bumper) {
+            intakePower = 1;
+        } else if (gamepad1.right_bumper) {
+            intakePower = -1;
+        } else {
+            intakePower = 0;
+        }
 
         LLResult result = limelight.getLatestResult();
         boolean hasTarget = result != null && result.isValid();
         double tx = 0;
         double ty = 0;
-        double distanceInInches = 4;
+        distanceInInches = 30;
 
         if (hasTarget) {
             tx = result.getTx();
@@ -164,11 +170,11 @@ public class StarterBotTeleOp extends OpMode {
                     (TARGET_HEIGHT_IN - CAMERA_HEIGHT_IN)
                             / Math.tan(Math.toRadians(angleToTarget));
 
-            if (distanceInInches > 75) {
-                goalX = -2.7;
-            } else if (distanceInInches < 75) {
-                goalX = -3;
-            }
+//            if (distanceInInches > 75) {
+//                goalX = -2.7;
+//            } else if (distanceInInches < 75) {
+//                goalX = -3;
+//            }
 
             error = tx - goalX;
         }
@@ -220,7 +226,7 @@ public class StarterBotTeleOp extends OpMode {
         drive.driveRobotOrientated(forward, strafe, rotate); // command mecanum motors to drive
 
         // TODO: figure out how to control your intake
-        //intake.setPower(intakePower);
+        intake.setPower(intakePower);
 
         // ============== TELEMETRY ==================
         telemetry.addData("Has Target", hasTarget);
@@ -248,7 +254,14 @@ public class StarterBotTeleOp extends OpMode {
         }
 
         // Only feed once the launcher is up to speed.
-        if (launcher.getVelocity() > targetRPM - 50 && launcher.getVelocity() < targetRPM + 50) {
+        if (distanceInInches <= 18) {
+            if (gamepad1.right_trigger > 0.5) {
+                windmillServo.setPower(0);
+                telemetry.addLine("TOO CLOSE");
+                gamepad1.rumbleBlips(3);
+            }
+        }
+        else if (launcher.getVelocity() > targetRPM - 50 && launcher.getVelocity() < targetRPM + 50) {
             windmillServo.setPower(1);
             intakePower += 0.5;
         } else {
@@ -277,19 +290,28 @@ public class StarterBotTeleOp extends OpMode {
     public double getIdealRPM(double distanceInInches) {
 
         //TODO: update this to be relevant for biobuzz - 24 nov
-        double d0 = 107, rpm0 = 1250;
-        double d1 = 110, rpm1 = 1250.0;
-        double d2 = 113, rpm2 = 1250.0;
-        double d3 = 117, rpm3 = 1250.0;
-        double d4 = 120, rpm4 = 1250.0;
-        double d5 = 123, rpm5 = 1250.0;
+        double d0 = 20, rpm0 = 1315;
+        double d1 = 28, rpm1 = 1300;
+        double d2 = 30, rpm2 = 1285;
+        double d3 = 35, rpm3 = 1350;
+        double d4 = 38, rpm4 = 1375;
+        double d5 = 40, rpm5 = 1400;
         double d6 = 126, rpm6 = 1250.0;
 
         double rpm;
 
 
         // linear interpolate between 2 values
-        if (distanceInInches <= d0) rpm = rpm0;
+        if (distanceInInches <= 18) {
+            rpm = 1300;
+            if (gamepad1.right_trigger > 0.5) {
+                windmillServo.setPower(0);
+                telemetry.addLine("TOO CLOSE");
+                gamepad1.rumbleBlips(3);
+            }
+        }
+        else if (distanceInInches <= d0)
+            rpm = rpm0;
         else if (distanceInInches <= d1)
             rpm = rpm0 + ((rpm1 - rpm0) / (d1 - d0)) * (distanceInInches - d0);
         else if (distanceInInches <= d2)
