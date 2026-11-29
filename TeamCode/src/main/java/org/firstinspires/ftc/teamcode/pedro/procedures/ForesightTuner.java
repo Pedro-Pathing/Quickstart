@@ -692,8 +692,7 @@ class HeadingTuner extends TuningOpMode<Double> {
     private static final double POWER = 0.4;
     private static final double RUNTIME = 1.2;
     private static final int SAMPLES = 15;
-    private static final double MIN_ALPHA = 4, MAX_ALPHA = 18.25;
-    public static double DAMPING = 0.4;
+    public static double ALPHA = 12;
 
     private double tau;
     private double K;
@@ -761,7 +760,7 @@ class HeadingTuner extends TuningOpMode<Double> {
         }
 
         drivetrain.drive(new DrivePowers(0.0, 0.0, 0.0), true);
-        return calculatekP(Utils.clamp(1 / (2 * DAMPING * tau), MIN_ALPHA, MAX_ALPHA));
+        return calculatekP(ALPHA);
     }
 
     private double calculatekP(double alpha) {
