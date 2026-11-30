@@ -31,28 +31,28 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
 
     //BestPath points
     private final Pose start = poseFactory.of(9.9262, 22.9026, 90);
-    private final Pose flower1 = poseFactory.of(10.0504, 46.4318, 180);
+    private final Pose flower1 = poseFactory.of(22.2208, 46.6802, 180);
     private final Pose flower1Control1 = poseFactory.of(27.4426, 36.983, 0);
-    private final Pose flower2Start = poseFactory.of(10.0504, 46.4318, 180);
-    private final Pose flower2 = poseFactory.of(57.6633, 120.6791, 90);
+    private final Pose flower2Start = poseFactory.of(22.2208, 46.6802, 180);
+    private final Pose flower2 = poseFactory.of(57.2907, 120.6791, 90);
     private final Pose flower2Control1 = poseFactory.of(35.7664, 50.5537, 0);
-    private final Pose flower2Control2 = poseFactory.of(21.2183, 119.8775, 0);
-    private final Pose point3Start = poseFactory.of(57.6633, 120.6791, 90);
-    private final Pose point3 = poseFactory.of(47.4543, 129.3985, 90);
-    private final Pose parkStart = poseFactory.of(47.4543, 129.3985, 90);
+    private final Pose flower2Control2 = poseFactory.of(10.9107, 118.0146, 0);
+    private final Pose point3Start = poseFactory.of(57.2907, 120.6791, 90);
+    private final Pose point3 = poseFactory.of(46.585, 123.0649, 90);
+    private final Pose parkStart = poseFactory.of(46.585, 123.0649, 90);
     private final Pose park = poseFactory.of(9.5619, 124.6305, 0);
     private final Pose parkControl1 = poseFactory.of(27.402, 118.4699, 0);
 
 
 
     //Backup path; Starting from flower
-    private final Pose backUpShootBask1Start = poseFactory.of(10.92, 47.18, 180);
+    private final Pose backupShootBask1Start = poseFactory.of(10.92, 47.18, 180);
     private final Pose backupShootBask1 = poseFactory.of(54.2389, 16.7805, 90);
     private final Pose backupShootBask2Start = poseFactory.of(54.2389, 16.7805, 90);
-    private final Pose backupShootBask2 = poseFactory.of(46.2379, 128.9997, 90);
-    private final Pose backupShootBask2Control1 = poseFactory.of(63.1134, 43.2682, 0);
-    private final Pose backupShootBask2Control2 = poseFactory.of(68.0017, 104.2066, 0);
-    private final Pose backupParkStart = poseFactory.of(46.2379, 128.9997, 90);
+    private final Pose backupShootBask2 = poseFactory.of(46.6105, 125.0257, 90);
+    private final Pose backupShootBask2Control1 = poseFactory.of(71.0615, 41.6537, 0);
+    private final Pose backupShootBask2Control2 = poseFactory.of(72.8451, 106.3178, 0);
+    private final Pose backupParkStart = poseFactory.of(46.6105, 125.0257, 90);
     private final Pose backupPark = poseFactory.of(14.0898, 123.0851, 90);
     private final Pose backupParkControl1 = poseFactory.of(29.2911, 118.6198, 0);
 
@@ -69,8 +69,9 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
                         intake.runIntakeFor(2),
                         //intake.armUp(),
                         //check aprilTag
-                        (aim.hiveOriginalPose()) ? auto2Tips() : backUpauto1Tip()
-
+                        //(aim.hiveOriginalPose()) ? auto2Tips() : backUpauto1Tip()
+                        //hiveOriginalPose() takes backUpauto1Tip all the time
+                        backUpauto1Tip()
                 ),
                 Groups.loop(launcher.turretCorrecting())
 
@@ -101,14 +102,14 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
                         launcher.autoTotalLaunch(),
                         intake.armDown(),
 
-
+                        follow(follower, backupShootBask2()),
 
                         intake.runIntakeFor(2),
                         parallel(
                                 follow(follower, backupPark()),//backupShootAndScore(),
-                                intake.armUp(),
                                 launcher.autoTotalLaunch()
-                        )
+                        ),
+                        intake.armUp()
                 ),
                 Groups.loop(launcher.turretCorrecting())
 
@@ -158,6 +159,8 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
             }
 
             telemetry.update();
+            Position.x = follower.pose().x();
+            Position.y = follower.pose().y();
         }
     }
 
@@ -184,7 +187,7 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
 
     //backUp1TIp
     public Path backupShootBask1() {
-        return Paths.line(backUpShootBask1Start, backupShootBask1).linear(start, backupShootBask1);
+        return Paths.line(backupShootBask1Start, backupShootBask1).linear(start, backupShootBask1);
     }
 
     public Path backupShootBask2() {

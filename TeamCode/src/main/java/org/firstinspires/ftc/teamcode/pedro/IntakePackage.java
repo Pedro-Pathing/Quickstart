@@ -13,10 +13,12 @@ import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class IntakePackage {
     private DcMotor intake;
+    private final double INTAKE_DIRECTION = -1;
+    private final double OUTTAKE_DIRECTION = 1;
     private Servo flowerLeft;
     private Servo flowerRight;
-    private final double DOWN = 1;
-    private final double UP = 0;
+    private final double DOWN = 0;
+    private final double UP = 0.5;
     Telemetry telemetry;
     Gamepad gamepad;
     Command runIntakeFor;
@@ -34,11 +36,11 @@ public class IntakePackage {
     public void update() {
         intake.setPower(gamepad.right_trigger - gamepad.left_trigger); //Change to flower down, start intake?
         if(gamepad.rightBumperWasPressed()) {
-            flowerLeft.setPosition(1);
-            flowerRight.setPosition(1);
+            flowerLeft.setPosition(UP);
+            flowerRight.setPosition(UP);
         } else if(gamepad.leftBumperWasPressed()) {
-            flowerLeft.setPosition(0);
-            flowerRight.setPosition(0);
+            flowerLeft.setPosition(DOWN);
+            flowerRight.setPosition(DOWN);
         }
 
         telemetry.addData("Intake Power", intake.getPower());
@@ -55,7 +57,7 @@ public class IntakePackage {
         return Command.build()
                 .setStart(() -> {
                     // executed on start
-                    intake.setPower(1);
+                    intake.setPower(INTAKE_DIRECTION);
                 })
                 .setExecute(() -> {
                 })
@@ -97,7 +99,7 @@ public class IntakePackage {
                 .setExecute(() -> {
                 })
                 .setDone(() -> {
-                    return flowerLeft.getPosition() >= 0.8 && flowerRight.getPosition() >= 0.8; //flower.getPosition() <= 0.2 && flower.getPosition() >= 0;
+                    return flowerLeft.getPosition() >= 0.3 && flowerRight.getPosition() >= 0.3; //flower.getPosition() <= 0.2 && flower.getPosition() >= 0;
                 })
                 .setEnd((endCondition) -> {
                     //flower.setPosition(0);

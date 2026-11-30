@@ -165,7 +165,7 @@ public class LauncherPackage {
                 //rotating(),
                 launching(),
                 feeding(),
-                waitMs(20000),
+                waitMs(2000),
                 stopLaunching(),
                 stopFeeding()
         );
@@ -176,19 +176,29 @@ public class LauncherPackage {
     public void correctTurret() {
         aim.update();
         double error = aim.getXDegrees();
-        //Xdegrees is relative to the april tag
-        //if(aprilTagIsSeen)
-        //straight - xDegrees
-        //Pose aprilPose = new Pose(xCoord, yCoord, );
-        // if negative move to the left
-        // if positive move to the right
-        double k_p = 0.0005; //0.0001
-        double movement = k_p * error;
-        double pos = pollTurret.getPosition() + movement;
-        pos = Math.max(Math.min(pos, 1), 0);
+        if (Math.abs(error) > 2) {
+            //Xdegrees is relative to the april tag
+            //if(aprilTagIsSeen)
+            //straight - xDegrees
+            //Pose aprilPose = new Pose(xCoord, yCoord, );
+            // if negative move to the left
+            // if positive move to the right
+            double k_p = 0.0007; //0.0005
+            if(Math.abs(error) < 5) {
+                k_p = 0.0005;
+            }
+            double movement = k_p * error;
 
-        pollTurret.setPosition(pos);
-        nectTurret.setPosition(pos);
+            double pos = pollTurret.getPosition() + movement;
+            pos = Math.max(Math.min(pos, 1), 0);
+            pollTurret.setPosition(pos);
+            nectTurret.setPosition(pos);
+        }
+        else {
+
+            //getPose and do arctan(x/y)
+        }
+            telemetry.addData("error: ", "%.2f", error);
     }
 
     public void update() {
