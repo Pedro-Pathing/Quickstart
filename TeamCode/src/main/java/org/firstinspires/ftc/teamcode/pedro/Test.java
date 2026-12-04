@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.pedro;
 
 import static com.pedropathing.api.Paths.*;
 import com.pedropathing.api.Paths;
@@ -14,11 +14,12 @@ import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.pedropathing.paths.interpolator.Interpolator;
 
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-
-@Autonomous
+@Disabled
+@Autonomous(name = "AutoPath", group = "Autonomous")
 public class Test extends LinearOpMode {
 
     private Follower follower;
@@ -28,8 +29,10 @@ public class Test extends LinearOpMode {
     private final Pose start = poseFactory.of(82.9693, 136.2815, 90);
     private final Pose bLuepath = poseFactory.of(82.8596, 115.4884, -90.3023);
     private final Pose point2Start = poseFactory.of(82.8596, 115.4884, 0);
-    private final Pose point2 = poseFactory.of(121.2348, 85.6138, 0);
+    private final Pose point2 = poseFactory.of(124.4285, 91.8238, 0);
     private final Pose point3 = poseFactory.of(126.5015, 41.8754, 0);
+    private final Pose point3Segment1Start = poseFactory.of(126.5015, 41.8754, 0);
+    private final Pose point3Segment1End = poseFactory.of(126.5015, 41.8754, 0);
 
     // Autonomous routine
     public Command autoRoutine() {
@@ -76,6 +79,6 @@ public class Test extends LinearOpMode {
     }
 
     public Path path3() {
-        return Paths.line(point2, point3).constant(point3);
+        return Paths.line(point2, point3).heading(Interpolator.piecewise().until(1, Interpolator.linear(point3Segment1Start, point3Segment1End)));
     }
 }
