@@ -22,6 +22,7 @@ import java.util.function.BooleanSupplier;
 public class Aim {
 
     private Limelight3A limelight;
+    private Servo rgbLight;
     private boolean aligned;
     Telemetry telemetry;
     Constants.TeleopMode teleopMode;
@@ -31,6 +32,7 @@ public class Aim {
     public Aim(HardwareMap hardwareMap, Telemetry telemetry, Constants.TeleopMode teleopMode) {
         this.telemetry = telemetry;
         this.limelight = hardwareMap.get(Limelight3A.class, "limelight"); // or logitech Webcam
+        this.rgbLight = hardwareMap.get(Servo.class, "rgbLight");
         limelight.setPollRateHz(100); // This sets how often we ask Limelight for data (100 times per second)
         limelight.start();
         limelight.pipelineSwitch(0);
@@ -78,6 +80,9 @@ public class Aim {
             difference[1] = y = result.getTy(); // How far up or down the target is (degrees)
             difference[2] = z = result.getTa(); // How big the target looks (0%-100% of the image)
 
+            if (rgbLight != null) {
+                rgbLight.setPosition(0.5); // Target found: Turn Green (0.5)
+            }
 
             telemetry.addData("Target X", difference[0]);
             telemetry.addData("Target Y", difference[1]);
@@ -86,6 +91,11 @@ public class Aim {
             x = 0;
             y = 0;
             z = 0;
+
+            if (rgbLight != null) {
+                rgbLight.setPosition(0.0); // Target lost: Turn Off (0.0)
+            }
+
             telemetry.addData("Limelight", "No Targets");
             telemetry.addData("result:", "%b/%b", (result != null), (result != null && result.isValid()));
 
@@ -112,8 +122,8 @@ public class Aim {
     }
 
     public boolean isAprilTagFound() {
-        // will return true only if april tag is in sight.
-        return true;
+        LLResult result = limelight.getLatestResult();
+        return result != null && result.isValid() && isResultMatchWithTeleopMode(result);
     }
 
     public double getXDegrees() {
