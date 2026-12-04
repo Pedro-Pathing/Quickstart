@@ -73,7 +73,7 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
                         //hiveOriginalPose() takes backUpauto1Tip all the time
                         backUpauto1Tip()
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -89,7 +89,7 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
                         intake.armUp(),
                         follow(follower, park())//mainShootAndPark
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -111,7 +111,7 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
                         ),
                         intake.armUp()
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -145,9 +145,9 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
 
         while (opModeIsActive()) {
             follower.update();
-            Scheduler.execute();
             aim.update();
-            launcher.update();
+            launcher.update(Position.x, Position.y, Position.rh);
+            Scheduler.execute();
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
@@ -161,6 +161,7 @@ public class Auto2TipsMeet2Organized extends LinearOpMode {
             telemetry.update();
             Position.x = follower.pose().x();
             Position.y = follower.pose().y();
+            Position.rh = follower.pose().heading(); //0 is right, pi / 2 is up
         }
     }
 

@@ -25,6 +25,7 @@ public class LauncherPackage {
     private DcMotor feeder;
     //private CRServo back_feed;
     private double velocity = 1700;
+    private final double k_p = 0.00018;
 
     private Gamepad gamepad;
 
@@ -34,7 +35,7 @@ public class LauncherPackage {
 
 
     public LauncherPackage(HardwareMap hardwareMap, Gamepad gamepad, Telemetry telemetry, Aim aim, Constants.TeleopMode teleopMode) {
-        this.pollLauncher = hardwareMap.get(DcMotorEx.class,"pollLauncher");
+        this.pollLauncher = hardwareMap.get(DcMotorEx.class, "pollLauncher");
         this.nectLauncher = hardwareMap.get(DcMotorEx.class, "nectLauncher");
 //        this.hood = hardwareMap.get(Servo.class, "hood");
         this.pollTurret = hardwareMap.get(Servo.class, "pollTurret");
@@ -59,6 +60,46 @@ public class LauncherPackage {
     }
 
 
+    public Command autoTurret45Deg() {
+        return Command.build()
+                .setStart(() -> {
+                    pollTurret.setPosition(0.6);
+                })
+                .setExecute(() -> {
+                    //angular.setPosition(0.5);
+                })
+                .setDone(() -> {
+                    // return true to end the command
+                    return true;
+                });
+    }
+    public Command autoTurret45NegDeg() {
+        return Command.build()
+                .setStart(() -> {
+                    pollTurret.setPosition(0.4);
+                })
+                .setExecute(() -> {
+                    //angular.setPosition(0.5);
+                })
+                .setDone(() -> {
+                    // return true to end the command
+                    return true;
+                });
+    }
+
+    public Command autoTurret90Deg() {
+        return Command.build()
+                .setStart(() -> {
+                    pollTurret.setPosition(0.5);
+                })
+                .setExecute(() -> {
+                    //angular.setPosition(0.5);
+                })
+                .setDone(() -> {
+                    // return true to end the command
+                    return true;
+                });
+    }
     public Command angle() {
         return Command.build()
                 .setStart(() -> {
@@ -134,13 +175,13 @@ public class LauncherPackage {
                 });
     }
 
-    public Command turretCorrecting() {
+    public Command turretCorrecting(double x, double y, double rh) {
         return Command.build()
                 .setStart(() -> {
                     // executed on start
                 })
                 .setExecute(() -> {
-                    correctTurret();
+                    correctTurret(x, y, rh);
                 })
                 .setDone(() -> {
                     // return timer.
@@ -150,12 +191,12 @@ public class LauncherPackage {
 
     public Command totalLaunch() {
         return deadline(
-                    sequential(
+                sequential(
                         //rotating(),
                         launching(),
                         feeding()
                         //waitMs(5000)
-            ),
+                ),
                 angle()
         );
     }
@@ -172,81 +213,124 @@ public class LauncherPackage {
     }
 
 
-
-    public void correctTurret() {
+    public void correctTurret(double x, double y, double rh) {
         aim.update();
         double error = aim.getXDegrees();
-        if (Math.abs(error) > 2) {
+        if (Math.abs(error) == 0) {
+
+            //hive pose = (57, 60)
+            double distanceX = 57 - x;
+            double distanceY = 60 - y;
+            double radians = Math.atan2(distanceY, distanceX);
+            //error = Math.toDegrees(radians);
+            double turrDegrees = -522 * pollTurret.getPosition() + 522/2;
+            double errorDegrees1 = rh + turrDegrees - error;
+            double predictedPos01 = (errorDegrees1 - 522/2) / -522;
+            double errorDegrees2 = 360 - errorDegrees1;
+            double predictedPos02 = (errorDegrees2 - 522/2) / -522;
+
+//            if  (predictedPos01 > 1) {
+//                error = errorDegrees2;
+//            }
+//            else if (predictedPos02 < 0) {
+//                error = errorDegrees1;
+//            } else {
+//                if (Math.abs(errorDegrees1) < Math.abs(errorDegrees2)) {
+//                    error = errorDegrees1;
+//                } else {
+//                    error = errorDegrees2;
+//                }
+//            }
+//            if (Math.abs(errorDegrees1) > Math.abs(errorDegrees2)) {
+//                error = errorDegrees2;
+//            } else {
+//                error = errorDegrees1;
+//            }
+
+//            if(predictedPos01 < 1 && predictedPos01 > 0) { //only works on left
+//                error = errorDegrees1;
+//            }
+//            else {
+//                error = errorDegrees2;
+//            }
+////            if (errorDegrees1.abs() < errorDegrees2.abs()) {
+////                error = 1;
+////            } else {
+////                error = -1;
+////            }
+////            //getPose and do arctan(x/y)
+        }
+
             //Xdegrees is relative to the april tag
             //if(aprilTagIsSeen)
             //straight - xDegrees
             //Pose aprilPose = new Pose(xCoord, yCoord, );
             // if negative move to the left
             // if positive move to the right
-            double k_p = 0.0007; //0.0005
-            if(Math.abs(error) < 5) {
-                k_p = 0.0005;
-            }
-            double movement = k_p * error;
+             //0.0005, 7
+//            if (Math.abs(error) < 5) {
+//                k_p = 0.0005;
+//            }
+        double movement = k_p * error;
 
             double pos = pollTurret.getPosition() + movement;
             pos = Math.max(Math.min(pos, 1), 0);
             pollTurret.setPosition(pos);
             nectTurret.setPosition(pos);
-        }
-        else {
 
-            //getPose and do arctan(x/y)
-        }
+
             telemetry.addData("error: ", "%.2f", error);
-    }
+        }
 
-    public void update() {
-        correctTurret();
-        //angular.setPosition(0.5);
+        public void update (double x, double y, double rh){
+            correctTurret(x, y, rh);
+            //angular.setPosition(0.5);
 
-        if (gamepad.yWasPressed()) {
-            if (teleGoLaunch.isScheduled()) {
-                telemetry.addLine("goLaunch has been scheduled");
-            } else {
-                teleGoLaunch.schedule();
+            if (gamepad.yWasPressed()) {
+                if (teleGoLaunch.isScheduled()) {
+                    telemetry.addLine("goLaunch has been scheduled");
+                } else {
+                    teleGoLaunch.schedule();
 //                Scheduler.schedule(goLaunch);
-                telemetry.addLine("schedule goLaunch");
+                    telemetry.addLine("schedule goLaunch");
+                }
             }
-        }
-        if(gamepad.xWasPressed()) {
-            if(teleGoLaunch.isScheduled()) {
-                teleGoLaunch.cancel();
+            if (gamepad.xWasPressed()) {
+                if (teleGoLaunch.isScheduled()) {
+                    teleGoLaunch.cancel();
+                }
+                pollLauncher.setVelocity(0);
+                nectLauncher.setVelocity(0);
+                feeder.setPower(0);
+                //back_feed.setPower(0);
             }
-            pollLauncher.setVelocity(0);
-            nectLauncher.setVelocity(0);
-            feeder.setPower(0);
-            //back_feed.setPower(0);
-        }
 
-        if(gamepad.aWasPressed()) {
+            if (gamepad.aWasPressed()) {
 
-            feeder.setPower(1);
-            //back_feed.setPower(1);
-        }
-
-        if (gamepad.dpadDownWasPressed()) {
-            velocity -= 10;
-            if (velocity < 600) {
-                velocity = 600;
+                feeder.setPower(1);
+                //back_feed.setPower(1);
             }
-        }
 
-        if (gamepad.dpadUpWasPressed()) {
-            velocity += 10;
-            if (velocity > 2700) {
-                velocity = 2700;
+            if (gamepad.dpadDownWasPressed()) {
+                velocity -= 10;
+                if (velocity < 600) {
+                    velocity = 600;
+                }
             }
-        }
 
-        telemetry.addLine("launcher.update");
-        telemetry.addData("pollTurret position: ","%.2f", pollTurret.getPosition());
-        telemetry.addData("nectTurret position: ","%.2f", nectTurret.getPosition());
-        telemetry.addData("velocity: ", "%.0f", velocity);
+            if (gamepad.dpadUpWasPressed()) {
+                velocity += 10;
+                if (velocity > 2700) {
+                    velocity = 2700;
+                }
+            }
+
+
+
+            telemetry.addLine("launcher.update");
+            telemetry.addData("pollTurret position: ", "%.2f", pollTurret.getPosition());
+            telemetry.addData("nectTurret position: ", "%.2f", nectTurret.getPosition());
+            telemetry.addData("velocity: ", "%.0f", velocity);
+            telemetry.addData("k_p: ", "%.6f", k_p);
+        }
     }
-}

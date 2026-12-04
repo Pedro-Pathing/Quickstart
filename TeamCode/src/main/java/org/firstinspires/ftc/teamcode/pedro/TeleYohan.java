@@ -52,12 +52,15 @@ public class TeleYohan extends LinearOpMode {
         while (opModeIsActive()) {
             // Run the scheduler each loop
             Scheduler.execute();
-            launcher.update();
+            launcher.update(Position.x, Position.y, Position.rh);
             intake.update();
             aim.update();
             follower.drivetrain.drive(new DrivePowers(-gamepad1.left_stick_y, -gamepad1.left_stick_x, -gamepad1.right_stick_x), true);
             telemetry.addLine("fresh");
             telemetry.update();
+            Position.x = follower.pose().x();
+            Position.y = follower.pose().y();
+            Position.rh = follower.pose().heading();
         }
     }
 }

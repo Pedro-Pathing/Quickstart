@@ -18,7 +18,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 @Autonomous
-public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
+public class Auto2TipsMeet2FaceHive extends LinearOpMode {
 
     private Follower follower;
     private LauncherPackage launcher;
@@ -30,50 +30,50 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
 
 
     //BestPath points
-
     private final Pose start = poseFactory.of(9.9262, 22.9026, 90);
-    private final Pose flower1 = poseFactory.of(21.1031, 47.0528, 180);
+    private final Pose flower1 = poseFactory.of(16.6324, 46.556, 180);
     private final Pose flower1Control1 = poseFactory.of(27.4426, 36.983, 0);
-    private final Pose flower2Start = poseFactory.of(21.1031, 47.0528, 180);
-    private final Pose flower2 = poseFactory.of(57.2907, 120.6791, 90);
-    private final Pose flower2Control1 = poseFactory.of(35.7664, 50.5537, 0);
-    private final Pose flower2Control2 = poseFactory.of(10.9107, 118.0146, 0);
-    private final Pose point3Start = poseFactory.of(57.2907, 120.6791, 90);
-    private final Pose point3 = poseFactory.of(47.2059, 123.9342, 90);
-    private final Pose parkStart = poseFactory.of(47.2059, 123.9342, 90);
-    private final Pose park = poseFactory.of(9.5619, 124.6305, 0);
-    private final Pose parkControl1 = poseFactory.of(27.402, 118.4699, 0);
-
+    private final Pose shootPose1Start = poseFactory.of(16.6324, 46.556, 180);
+    private final Pose shootPose1 = poseFactory.of(57.2907, 120.6791, 270);
+    private final Pose shootPose1Control1 = poseFactory.of(35.7664, 50.5537, 0);
+    private final Pose shootPose1Control2 = poseFactory.of(13.3945, 127.8255, 0);
+    private final Pose flower2Start = poseFactory.of(57.2907, 120.6791, 90);
+    private final Pose flower2 = poseFactory.of(46.7092, 127.6599, 90);
+    private final Pose shootPose2Start = poseFactory.of(46.7092, 127.6599, 90);
+    private final Pose shootPose2 = poseFactory.of(26.4515, 120.4081, 270);
+    private final Pose shootPose2Control1 = poseFactory.of(37.958, 118.3457, 0);
+    private final Pose parkStart = poseFactory.of(26.4515, 120.4081, 270);
+    private final Pose park = poseFactory.of(12.4608, 123.9081, 270);
 
 
     //Backup path; Starting from flower
-    private final Pose backUpShootBask1Start = poseFactory.of(10.92, 47.18, 180);
+    private final Pose backupShootBask1Start = poseFactory.of(10.92, 47.18, 180);
     private final Pose backupShootBask1 = poseFactory.of(54.2389, 16.7805, 90);
     private final Pose backupShootBask2Start = poseFactory.of(54.2389, 16.7805, 90);
-    private final Pose backupShootBask2 = poseFactory.of(46.2379, 128.9997, 90);
-    private final Pose backupShootBask2Control1 = poseFactory.of(63.1134, 43.2682, 0);
-    private final Pose backupShootBask2Control2 = poseFactory.of(68.0017, 104.2066, 0);
-    private final Pose backupParkStart = poseFactory.of(46.2379, 128.9997, 90);
+    private final Pose backupShootBask2 = poseFactory.of(46.6105, 125.0257, 90);
+    private final Pose backupShootBask2Control1 = poseFactory.of(71.0615, 41.6537, 0);
+    private final Pose backupShootBask2Control2 = poseFactory.of(72.8451, 106.3178, 0);
+    private final Pose backupParkStart = poseFactory.of(46.6105, 125.0257, 90);
     private final Pose backupPark = poseFactory.of(14.0898, 123.0851, 90);
     private final Pose backupParkControl1 = poseFactory.of(29.2911, 118.6198, 0);
-
-
 
 
     // Autonomous routine
     public Command autoRoutine() {
         return deadline(
                 sequential(
+                        launcher.autoTurret45Deg(),
                         launcher.autoTotalLaunch(),
                         intake.armDown(),
                         follow(follower, flower1()),
                         intake.runIntakeFor(2),
                         //intake.armUp(),
                         //check aprilTag
-                        (aim.hiveOriginalPose()) ? auto2Tips() : backUpauto1Tip()
-
+                        //(aim.hiveOriginalPose()) ? auto2Tips() : backUpauto1Tip()
+                        //hiveOriginalPose() takes backUpauto1Tip all the time
+                        auto2Tips()
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -81,15 +81,19 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
     public Command auto2Tips() {
         return deadline(
                 sequential(
-                        follow(follower, shootingPose()),
+                        follow(follower, shootPose1()),
+                        launcher.autoTurret90Deg(),
                         launcher.autoTotalLaunch(),
                         intake.armDown(),
                         follow(follower, flower2()), //real path to flower
                         intake.runIntakeFor(2),
+                        follow(follower, shootPose2()),//mainShootAndPark
+                        launcher.autoTurret45NegDeg(),
                         intake.armUp(),
-                        follow(follower, park())//mainShootAndPark
+                        launcher.autoTotalLaunch(),
+                        follow(follower, park())
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -107,22 +111,19 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
                         intake.runIntakeFor(2),
                         parallel(
                                 follow(follower, backupPark()),//backupShootAndScore(),
-                                intake.armUp(),
                                 launcher.autoTotalLaunch()
-                        )
+                        ),
+                        intake.armUp()
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
 
 
-
-
-
     @Override
     public void runOpMode() {
-        while(teleopMode == Constants.TeleopMode.NOT_SET) {
+        while (teleopMode == Constants.TeleopMode.NOT_SET) {
             if (gamepad1.yWasPressed()) {
                 teleopMode = Constants.TeleopMode.RED;
             }
@@ -141,13 +142,13 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
         follower.update();
 
         waitForStart();
-        schedule(backUpauto1Tip());
+        schedule(autoRoutine());
 
         while (opModeIsActive()) {
             follower.update();
-            Scheduler.execute();
             aim.update();
-            launcher.update();
+            launcher.update(Position.x, Position.y, Position.rh);
+            Scheduler.execute();
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
@@ -159,6 +160,9 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
             }
 
             telemetry.update();
+            Position.x = follower.pose().x();
+            Position.y = follower.pose().y();
+            Position.rh = follower.pose().heading(); //0 is right, pi / 2 is up
         }
     }
 
@@ -168,24 +172,26 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
         return Paths.curve(start, flower1Control1, flower1).linear(start, flower1);
     }
 
-    public Path shootingPose() {
-        return Paths.curve(flower2Start, flower2Control1, flower2Control2, flower2).linear(flower2Start, flower2);
+    public Path shootPose1() {
+        return Paths.curve(shootPose1Start, shootPose1Control1, shootPose1Control2, shootPose1).linear(shootPose1Start, shootPose1);
     }
 
     public Path flower2() {
-        return Paths.line(point3Start, point3).linear(point3Start, point3);
+        return Paths.line(flower2Start, flower2).linear(flower2Start, flower2);
+    }
+
+    public Path shootPose2() {
+        return Paths.curve(shootPose2Start, shootPose2Control1, shootPose2).linear(shootPose2Start, shootPose2);
     }
 
     public Path park() {
-        return Paths.curve(parkStart, parkControl1, park).linear(parkStart, park);
+        return Paths.line(parkStart, park).linear(parkStart, park);
     }
-
-
 
 
     //backUp1TIp
     public Path backupShootBask1() {
-        return Paths.line(backUpShootBask1Start, backupShootBask1).linear(start, backupShootBask1);
+        return Paths.line(backupShootBask1Start, backupShootBask1).linear(start, backupShootBask1);
     }
 
     public Path backupShootBask2() {
@@ -196,5 +202,5 @@ public class Auto2TipsMeet2NoSeeAprilTag extends LinearOpMode {
         return Paths.curve(backupParkStart, backupParkControl1, backupPark).linear(backupParkStart, backupPark);
     }
 
+}
 
-    }

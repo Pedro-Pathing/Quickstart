@@ -41,7 +41,7 @@ public class AutoPathBlueAndRed extends LinearOpMode {
                         follow(follower, bluePath()),
                         follow(follower, path2())
                 ),
-                Groups.loop(launcher.turretCorrecting())
+                Groups.loop(launcher.turretCorrecting(Position.x, Position.y, Position.rh))
 
         );
     }
@@ -72,7 +72,7 @@ public class AutoPathBlueAndRed extends LinearOpMode {
             follower.update();
             Scheduler.execute();
             aim.update();
-            launcher.update();
+            launcher.update(Position.x, Position.y, Position.rh);
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
@@ -84,6 +84,9 @@ public class AutoPathBlueAndRed extends LinearOpMode {
             }
 
             telemetry.update();
+            Position.x = follower.pose().x();
+            Position.y = follower.pose().y();
+            Position.rh = follower.pose().heading();
         }
     }
 

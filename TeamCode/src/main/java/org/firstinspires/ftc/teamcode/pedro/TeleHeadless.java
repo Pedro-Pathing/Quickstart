@@ -54,12 +54,12 @@ public class TeleHeadless extends LinearOpMode {
         while (opModeIsActive()) {
             // Run the scheduler each loop
             Scheduler.execute();
-            launcher.update();
+            launcher.update(Position.x, Position.y, Position.rh);
             intake.update();
             aim.update();
 
             if(gamepad1.startWasPressed()) {
-                follower.setPose(new Pose(0, 0, Math.toRadians(90)));
+                follower.setPose(new Pose(Position.x, Position.y, Math.toRadians(90)));
             }
 
             DrivePowers powers = ManualDrive.fieldCentric(
@@ -73,6 +73,9 @@ public class TeleHeadless extends LinearOpMode {
 
             telemetry.addLine("fresh");
             telemetry.update();
+            Position.x = follower.pose().x();
+            Position.y = follower.pose().y();
+            Position.rh = follower.pose().heading();
         }
     }
 }
