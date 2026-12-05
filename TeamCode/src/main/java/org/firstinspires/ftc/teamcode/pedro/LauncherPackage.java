@@ -5,7 +5,6 @@ import static com.pedropathing.ivy.groups.Groups.deadline;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
 import com.pedropathing.ivy.Command;
-import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -24,8 +23,9 @@ public class LauncherPackage {
     //private Servo angular;
     private DcMotor feeder;
     //private CRServo back_feed;
-    private double velocity = 1700;
-    private final double k_p = 0.00018;
+    private double nectarvelocity = 1710;
+    private double pollenvelocity = 1545;
+    private final double k_p = 0.00013;
 
     private Gamepad gamepad;
 
@@ -120,12 +120,15 @@ public class LauncherPackage {
                     // executed on start
                 })
                 .setExecute(() -> {
-                    pollLauncher.setVelocity(velocity);
-                    nectLauncher.setVelocity(velocity);
+                    pollLauncher.setVelocity(pollenvelocity);
+                    nectLauncher.setVelocity(nectarvelocity);
                 })
                 .setDone(() -> {
                     // return true to end the command
-                    return (Math.abs(pollLauncher.getVelocity() - velocity) < 50 && Math.abs(nectLauncher.getVelocity() - velocity) < 50);
+                    return (
+                            (Math.abs(pollLauncher.getVelocity() - nectarvelocity) < 50)
+                                    || (Math.abs(nectLauncher.getVelocity() - nectarvelocity) < 50)
+                    );
                 });
     }
 
@@ -149,7 +152,7 @@ public class LauncherPackage {
         return Command.build()
                 .setStart(() -> {
                     // executed on start
-                    feeder.setPower(1);
+                    feeder.setPower(0.9);
                     //back_feed.setPower(1);
                 })
                 .setExecute(() -> {
@@ -312,16 +315,16 @@ public class LauncherPackage {
             }
 
             if (gamepad.dpadDownWasPressed()) {
-                velocity -= 10;
-                if (velocity < 600) {
-                    velocity = 600;
+                nectarvelocity -= 5;
+                if (nectarvelocity < 600) {
+                    nectarvelocity = 600;
                 }
             }
 
             if (gamepad.dpadUpWasPressed()) {
-                velocity += 10;
-                if (velocity > 2700) {
-                    velocity = 2700;
+                nectarvelocity += 5;
+                if (nectarvelocity > 2700) {
+                    nectarvelocity = 2700;
                 }
             }
 
@@ -330,7 +333,7 @@ public class LauncherPackage {
             telemetry.addLine("launcher.update");
             telemetry.addData("pollTurret position: ", "%.2f", pollTurret.getPosition());
             telemetry.addData("nectTurret position: ", "%.2f", nectTurret.getPosition());
-            telemetry.addData("velocity: ", "%.0f", velocity);
+            telemetry.addData("velocity: ", "%.0f", nectarvelocity);
             telemetry.addData("k_p: ", "%.6f", k_p);
         }
     }
