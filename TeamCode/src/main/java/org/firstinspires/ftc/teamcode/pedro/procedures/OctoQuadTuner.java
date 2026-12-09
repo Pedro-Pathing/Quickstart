@@ -1,6 +1,9 @@
 package org.firstinspires.ftc.teamcode.pedro.procedures;
 
+import com.pedropathing.drivetrain.Drivetrain;
+import com.pedropathing.localization.Localizer;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.localizers.OctoQuadConfig;
 import com.pedropathing.revhub.localizers.OctoQuadLocalizer;
 import com.pedropathing.tuning.autotune.Inputs;
@@ -8,10 +11,12 @@ import com.pedropathing.tuning.autotune.Procedure;
 import com.pedropathing.tuning.autotune.TuningOpMode;
 import com.pedropathing.utils.Angle;
 import com.qualcomm.hardware.digitalchickenlabs.OctoQuad;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.List;
+import java.util.function.Function;
 
 public class OctoQuadTuner extends Procedure {
     enum PodType {
@@ -23,8 +28,15 @@ public class OctoQuadTuner extends Procedure {
     public static double SWING_ARM = 336.877962768;
     public static double FOUR_BAR = 505.316944406;
 
+    Function<HardwareMap, Drivetrain> drivetrainFunction;
+
     public OctoQuadTuner() {
         super("OctoQuad Tuner", "A procedure for tuning the OctoQuad localizer.");
+    }
+
+    public OctoQuadTuner(Function<HardwareMap, Drivetrain> drivetrainFunction) {
+        this();
+        this.drivetrainFunction = drivetrainFunction;
     }
 
     @Override
@@ -54,7 +66,22 @@ public class OctoQuadTuner extends Procedure {
         boolean forwardPodReversed = runOpMode(new OctoQuadForwardDirection(octoquadName.get(), podType.get(), customPodScalar, headingScalar, xPort.get(), yPort.get()));
         boolean strafePodReversed = runOpMode(new OctoQuadStrafeDirection(octoquadName.get(), podType.get(), customPodScalar, headingScalar, xPort.get(), yPort.get()));
 
-        List<Double> offsets = runOpMode(new OctoQuadOffsets(octoquadName.get(), podType.get(), customPodScalar, forwardPodReversed, strafePodReversed, headingScalar, xPort.get(), yPort.get()));
+        boolean automaticOffsets = false;
+        if (drivetrainFunction != null) {
+            Inputs inputsOffsets = inputs("Offsets Method", "Spin the robot automatically or rotate it by hand");
+            Inputs.Field<AutoOffsets.Method> offsetsMethod = inputsOffsets.e("Method", AutoOffsets.Method.class).withDefault(AutoOffsets.Method.AUTOMATIC);
+            awaitInputs(inputsOffsets);
+            automaticOffsets = offsetsMethod.get() == AutoOffsets.Method.AUTOMATIC;
+        }
+
+        Function<HardwareMap, Localizer> localizer = offsetsLocalizer(octoquadName.get(), podType.get(), customPodScalar, forwardPodReversed, strafePodReversed, headingScalar, xPort.get(), yPort.get());
+        List<Double> offsets;
+        if (automaticOffsets) {
+            Vector2D center = runOpMode(new AutoOffsets(localizer, drivetrainFunction));
+            offsets = List.of(-center.y(), -center.x());
+        } else {
+            offsets = runOpMode(new OctoQuadOffsets(localizer));
+        }
 
         result("name", octoquadName.get());
         result("headingScalar", headingScalar);
@@ -85,6 +112,26 @@ public class OctoQuadTuner extends Procedure {
                 "    c.i2cRecoveryMode.set(OctoQuad.I2cRecoveryMode." + recoveryMode.get() + ");\n" +
                 "    c.headingScalar.set(" + headingScalar + ");\n" +
                 "});");
+    }
+
+    static Function<HardwareMap, Localizer> offsetsLocalizer(String name, PodType podType, double customPodScalar, boolean forwardPodReversed, boolean strafePodReversed, double headingScalar,
+                                                             int xPodPort, int yPodPort) {
+        return hardwareMap -> new OctoQuadLocalizer(hardwareMap, new OctoQuadConfig(c -> {
+            c.name.set(name);
+            c.xPodPort.set(xPodPort);
+            c.yPodPort.set(yPodPort);
+            c.xPodDirection.set(forwardPodReversed ? OctoQuad.EncoderDirection.REVERSE : OctoQuad.EncoderDirection.FORWARD);
+            c.yPodDirection.set(strafePodReversed ? OctoQuad.EncoderDirection.REVERSE : OctoQuad.EncoderDirection.FORWARD);
+            c.encoderResolutionUnit.set(DistanceUnit.INCH);
+            if (podType == PodType.CUSTOM) {
+                c.ticksPerUnit.set(customPodScalar);
+            } else {
+                c.ticksPerUnit.set(podType == PodType.SWING_ARM ? SWING_ARM : FOUR_BAR);
+            }
+            c.xPodOffset.set(0.0);
+            c.yPodOffset.set(0.0);
+            c.headingScalar.set(headingScalar);
+        }));
     }
 }
 
@@ -226,11 +273,19 @@ class OctoQuadForwardDirection extends TuningOpMode<Boolean> {
         OctoQuadLocalizer localizer = new OctoQuadLocalizer(hardwareMap, config);
         localizer.setPose(new Pose(0, 0));
         waitForStart();
+        double x = 0;
         while (!isStopRequested()) {
             localizer.update();
+            if (!isStopRequested()) {
+                x = localizer.pose().x();
+            }
         }
 
-        return localizer.pose().x() < 0;
+        if (Math.abs(x) < 5) {
+            throw new IllegalStateException("Push the robot forward at least 5 inches (" + x + " in).");
+        }
+
+        return x < 0;
     }
 }
 
@@ -276,75 +331,52 @@ class OctoQuadStrafeDirection extends TuningOpMode<Boolean> {
         OctoQuadLocalizer localizer = new OctoQuadLocalizer(hardwareMap, config);
         localizer.setPose(new Pose(0, 0));
         waitForStart();
+        double y = 0;
         while (!isStopRequested()) {
             localizer.update();
+            if (!isStopRequested()) {
+                y = localizer.pose().y();
+            }
         }
 
-        return localizer.pose().y() < 0;
+        if (Math.abs(y) < 5) {
+            throw new IllegalStateException("Push the robot left at least 5 inches (" + y + " in).");
+        }
+
+        return y < 0;
     }
 }
 
 class OctoQuadOffsets extends TuningOpMode<List<Double>> {
-    String name;
-    OctoQuadTuner.PodType podType;
-    double customPodScalar;
-    boolean forwardPodReversed, strafePodReversed;
-    double headingScalar;
-    Pose previous;
-    int xPodPort, yPodPort;
+    Function<HardwareMap, Localizer> localizerFunction;
 
-    public OctoQuadOffsets(String name, OctoQuadTuner.PodType podType, double customPodScalar, Boolean forwardPodReversed, Boolean strafePodReversed, double headingScalar,
-                           int xPodPort, int yPodPort) {
+    public OctoQuadOffsets(Function<HardwareMap, Localizer> localizerFunction) {
         super("OctoQuadOffsets Identification",
                 "Automatically identifies the offsets for your OctoQuad localizer. \n"
                         + "Spin your robot in place 180 degrees counterclockwise and then stop the Opmode",
                 true);
-        this.name = name;
-        this.podType = podType;
-        this.customPodScalar = customPodScalar;
-        this.forwardPodReversed = forwardPodReversed;
-        this.strafePodReversed = strafePodReversed;
-        this.headingScalar = headingScalar;
-        this.xPodPort = xPodPort;
-        this.yPodPort = yPodPort;
+        this.localizerFunction = localizerFunction;
     }
 
     @Override
     protected List<Double> runTuningOpMode() {
-        OctoQuadConfig config = new OctoQuadConfig(c -> {
-            c.name.set(name);
-            c.xPodPort.set(xPodPort);
-            c.yPodPort.set(yPodPort);
-            c.xPodDirection.set(forwardPodReversed ? OctoQuad.EncoderDirection.REVERSE : OctoQuad.EncoderDirection.FORWARD);
-            c.yPodDirection.set(strafePodReversed ? OctoQuad.EncoderDirection.REVERSE : OctoQuad.EncoderDirection.FORWARD);
-            if (podType.equals(OctoQuadTuner.PodType.CUSTOM)) {
-                c.encoderResolutionUnit.set(DistanceUnit.INCH);
-                c.ticksPerUnit.set(customPodScalar);
-            } else {
-                c.encoderResolutionUnit.set(DistanceUnit.INCH);
-                c.ticksPerUnit.set(podType == OctoQuadTuner.PodType.SWING_ARM ? OctoQuadTuner.SWING_ARM : OctoQuadTuner.FOUR_BAR);
-            }
-            c.xPodOffset.set(0.0);
-            c.yPodOffset.set(0.0);
-            c.headingScalar.set(headingScalar);
-        });
-        OctoQuadLocalizer localizer = new OctoQuadLocalizer(hardwareMap, config);
+        Localizer localizer = localizerFunction.apply(hardwareMap);
         localizer.setPose(new Pose(0, 0));
         localizer.update();
 
         waitForStart();
 
+        Pose position = Pose.zero();
         while (!isStopRequested()) {
-            previous = localizer.pose();
             localizer.update();
+            if (!isStopRequested()) {
+                position = localizer.pose();
+            }
             telemetry.addData("heading", localizer.pose().heading());
             telemetry.update();
         }
 
-        if (localizer.pose().x() != Pose.zero().x() || localizer.pose().y() != Pose.zero().y()) {
-            previous =  localizer.pose();
-        }
-
-        return List.of(((-previous.y()) / 2.0), ((-previous.x()) / 2.0));
+        Vector2D offset = AutoOffsets.turnOffset(position);
+        return List.of(offset.y(), offset.x());
     }
 }
