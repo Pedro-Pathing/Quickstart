@@ -78,23 +78,23 @@ public class Tests extends Procedure {
 
         switch (selectedTest.get()) {
             case HOLD:
-                if (followerFunction == null)
-                    throw new IllegalArgumentException("Drivetrain, localizer and algorithm are required for Hold Test.");
+                if (!algorithm)
+                    throw new IllegalArgumentException("Algorithm is required for Hold Test.");
                 completed = runOpMode(new TestsHold(followerFunction));
                 break;
             case LINE:
-                if (followerFunction == null)
-                    throw new IllegalArgumentException("Drivetrain, localizer and algorithm are required for Line Test.");
+                if (!algorithm)
+                    throw new IllegalArgumentException("Algorithm is required for Hold Test.");
                 completed = runOpMode(new TestsLine(followerFunction, distance.get()));
                 break;
             case CURVED:
-                if (followerFunction == null)
-                    throw new IllegalArgumentException("Drivetrain, localizer and algorithm are required for Curve Test.");
+                if (!algorithm)
+                    throw new IllegalArgumentException("Algorithm is required for Hold Test.");
                 completed = runOpMode(new TestsCurve(followerFunction, distance.get()));
                 break;
             case INTERPOLATION_CURVED:
-                if (followerFunction == null)
-                    throw new IllegalArgumentException("Drivetrain, localizer and algorithm are required for Interpolation Test.");
+                if (!algorithm)
+                    throw new IllegalArgumentException("Algorithm is required for Hold Test.");
                 completed = runOpMode(new TestsInterpolation(followerFunction, distance.get()));
                 break;
             case LOCALIZATION:
@@ -330,11 +330,8 @@ class TestsOdometry extends TuningOpMode<Boolean> {
     private boolean passedY = false;
     private boolean passedHeading = false;
 
-    private Pose forwardPose = Pose.zero();
-    private Pose leftPose = Pose.zero();
-
     public TestsOdometry(Function<HardwareMap, Drivetrain> drivetrainFunction, Function<HardwareMap, Localizer> localizerFunction) {
-        super("Odometry Test", "Drives forward, left, then turns to check the odometry pods.", true);
+        super("Localization Test", "Verifies localization and manual control.", true);
         this.drivetrainFunction = drivetrainFunction;
         this.localizerFunction = localizerFunction;
     }
@@ -368,8 +365,6 @@ class TestsOdometry extends TuningOpMode<Boolean> {
                     if (timer.seconds() > 1) {
                         test = Test.LEFT;
                         timer.reset();
-
-                        forwardPose = localizer.pose();
                     }
                     break;
                 case LEFT:
@@ -379,7 +374,6 @@ class TestsOdometry extends TuningOpMode<Boolean> {
                         test = Test.TURN;
                         timer.reset();
 
-                        leftPose = localizer.pose();
                         prevHeading = localizer.pose().heading();
                         totalHeading = 0;
                     }
@@ -399,33 +393,26 @@ class TestsOdometry extends TuningOpMode<Boolean> {
 
                     Pose pose = localizer.pose();
 
-                    boolean swapped = Math.abs(forwardPose.y()) * 2 > Math.abs(forwardPose.x())
-                            || Math.abs(leftPose.x() - forwardPose.x()) * 2 > Math.abs(leftPose.y() - forwardPose.y());
-
-                    if (swapped)
-                        telemetry.addData("Pods", "Swapped");
+                    if (pose.x() < 0)
+                        telemetry.addData("xPod Direction", "Flipped");
+                    else if (pose.x() < 2)
+                        telemetry.addData("xPod Resolution", "Too high");
+                    else if (pose.x() > 144)
+                        telemetry.addData("xPod Resolution", "Too low");
                     else {
-                        if (pose.x() < 0)
-                            telemetry.addData("xPod Direction", "Flipped");
-                        else if (pose.x() < 2)
-                            telemetry.addData("xPod Resolution", "Too high");
-                        else if (pose.x() > 144)
-                            telemetry.addData("xPod Resolution", "Too low");
-                        else {
-                            telemetry.addData("xPod", "Good");
-                            passedX = true;
-                        }
+                        telemetry.addData("xPod", "Good");
+                        passedX = true;
+                    }
 
-                        if (pose.y() < 0)
-                            telemetry.addData("yPod Direction", "Flipped");
-                        else if (pose.y() < 2)
-                            telemetry.addData("yPod Resolution", "Too high");
-                        else if (pose.y() > 144)
-                            telemetry.addData("yPod Resolution", "Too low");
-                        else {
-                            telemetry.addData("yPod", "Good");
-                            passedY = true;
-                        }
+                    if (pose.y() < 0)
+                        telemetry.addData("yPod Direction", "Flipped");
+                    else if (pose.y() < 2)
+                        telemetry.addData("yPod Resolution", "Too high");
+                    else if (pose.y() > 144)
+                        telemetry.addData("yPod Resolution", "Too low");
+                    else {
+                        telemetry.addData("yPod", "Good");
+                        passedY = true;
                     }
 
                     if (totalHeading < 0)

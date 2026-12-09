@@ -1,8 +1,6 @@
 package org.firstinspires.ftc.teamcode.pedro.procedures;
 
-import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.localizers.Encoder;
 import com.pedropathing.revhub.localizers.RevHubIMU;
 import com.pedropathing.revhub.localizers.TwoWheelConfig;
@@ -11,22 +9,13 @@ import com.pedropathing.tuning.autotune.Inputs;
 import com.pedropathing.tuning.autotune.Procedure;
 import com.pedropathing.tuning.autotune.TuningOpMode;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
-import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import java.util.List;
-import java.util.function.Function;
 
 public class TwoWheelTuner extends Procedure {
 
-    Function<HardwareMap, Drivetrain> drivetrainFunction;
-
     public TwoWheelTuner() {
         super("Two Wheel Tuner", "A procedure for tuning the Two Wheel localizer.");
-    }
-
-    public TwoWheelTuner(Function<HardwareMap, Drivetrain> drivetrainFunction) {
-        this();
-        this.drivetrainFunction = drivetrainFunction;
     }
 
     @Override
@@ -78,41 +67,15 @@ public class TwoWheelTuner extends Procedure {
                 new TwoWheelStrafeDirection(values, forwardTicksToInches, strafeTicksToInches)
         );
 
-        boolean automaticOffsets = false;
-        if (drivetrainFunction != null) {
-            Inputs offsetsMethod = inputs("Offsets Method", "Spin the robot automatically or rotate it by hand");
-            Inputs.Field<AutoOffsets.Method> method = offsetsMethod.e("Method", AutoOffsets.Method.class)
-                    .withDefault(AutoOffsets.Method.AUTOMATIC);
-            awaitInputs(offsetsMethod);
-            automaticOffsets = method.get() == AutoOffsets.Method.AUTOMATIC;
-        }
-
-        List<Double> offsets;
-        if (automaticOffsets) {
-            Vector2D center = runOpMode(new AutoOffsets(
-                    hardwareMap -> new TwoWheelLocalizer(hardwareMap, config(
-                            values,
-                            forwardTicksToInches,
-                            strafeTicksToInches,
-                            forwardPodReversed ? Encoder.REVERSE : Encoder.FORWARD,
-                            strafePodReversed ? Encoder.REVERSE : Encoder.FORWARD,
-                            0.0,
-                            0.0
-                    )),
-                    drivetrainFunction
-            ));
-            offsets = List.of(center.y(), -center.x());
-        } else {
-            offsets = runOpMode(
-                    new TwoWheelOffsets(
-                            values,
-                            forwardTicksToInches,
-                            strafeTicksToInches,
-                            forwardPodReversed,
-                            strafePodReversed
-                    )
-            );
-        }
+        List<Double> offsets = runOpMode(
+                new TwoWheelOffsets(
+                        values,
+                        forwardTicksToInches,
+                        strafeTicksToInches,
+                        forwardPodReversed,
+                        strafePodReversed
+                )
+        );
 
         result("xPodName", values.forwardPodName);
         result("yPodName", values.strafePodName);
@@ -323,18 +286,11 @@ class TwoWheelForwardDirection extends TuningOpMode<Boolean> {
         localizer.setPose(new Pose(0, 0));
 
         waitForStart();
-        double x = 0;
         while (!isStopRequested()) {
             localizer.update();
-            if (!isStopRequested()) {
-                x = localizer.pose().x();
-            }
         }
 
-        if (Math.abs(x) < 5) {
-            throw new IllegalStateException("Push the robot forward at least 5 inches (" + x + " in).");
-        }
-        return x < 0;
+        return localizer.pose().x() < 0;
     }
 }
 
@@ -372,18 +328,11 @@ class TwoWheelStrafeDirection extends TuningOpMode<Boolean> {
         localizer.setPose(new Pose(0, 0));
 
         waitForStart();
-        double y = 0;
         while (!isStopRequested()) {
             localizer.update();
-            if (!isStopRequested()) {
-                y = localizer.pose().y();
-            }
         }
 
-        if (Math.abs(y) < 5) {
-            throw new IllegalStateException("Push the robot left at least 5 inches (" + y + " in).");
-        }
-        return y < 0;
+        return localizer.pose().y() < 0;
     }
 }
 
@@ -394,6 +343,7 @@ class TwoWheelOffsets extends TuningOpMode<List<Double>> {
     double strafeTicksToInches;
     boolean forwardPodReversed;
     boolean strafePodReversed;
+    Pose previous = Pose.zero();
 
     TwoWheelOffsets(
             TwoWheelSetup values,
@@ -405,7 +355,7 @@ class TwoWheelOffsets extends TuningOpMode<List<Double>> {
         super(
                 "Two Wheel Offset Identification",
                 "Automatically identifies the offsets for your Two Wheel localizer.\n"
-                        + "Spin your robot in place about 180 degrees counterclockwise and then stop the Opmode",
+                        + "Spin your robot in place 180 degrees counterclockwise and then stop the Opmode",
                 true
         );
         this.values = values;
@@ -434,20 +384,21 @@ class TwoWheelOffsets extends TuningOpMode<List<Double>> {
         waitForStart();
 
         localizer.setPose(Pose.zero());
-        Pose position = Pose.zero();
 
         while (!isStopRequested()) {
+            previous = localizer.pose();
             localizer.update();
-            if (!isStopRequested()) {
-                position = localizer.pose();
-            }
 
             telemetry.addData("heading", localizer.pose().heading());
             telemetry.addData("pose", localizer.pose());
+            telemetry.addData("previous", previous);
             telemetry.update();
         }
 
-        Vector2D offset = AutoOffsets.turnOffset(position);
-        return List.of(-offset.y(), offset.x());
+        if (localizer.pose().x() != Pose.zero().x() || localizer.pose().y() != Pose.zero().y()) {
+            previous = localizer.pose();
+        }
+
+        return List.of(((-previous.y()) / 2.0), ((-previous.x()) / 2.0));
     }
 }
