@@ -18,7 +18,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 @Autonomous
-public class Auto2TipsMeet2FaceHive extends LinearOpMode {
+public class Auto2TipsMeet2FarStart extends LinearOpMode {
 
     private Follower follower;
     private LauncherPackage launcher;

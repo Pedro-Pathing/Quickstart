@@ -26,6 +26,7 @@ public class LauncherPackage {
     private double nectarvelocity = 1710;
     private double pollenvelocity = 1545;
     private final double k_p = 0.00013;
+    private boolean xWasPressed = false;
 
     private Gamepad gamepad;
 
@@ -126,8 +127,8 @@ public class LauncherPackage {
                 .setDone(() -> {
                     // return true to end the command
                     return (
-                            (Math.abs(pollLauncher.getVelocity() - nectarvelocity) < 50)
-                                    || (Math.abs(nectLauncher.getVelocity() - nectarvelocity) < 50)
+                            pollLauncher.getVelocity() >= pollenvelocity * 0.95
+                                    && nectLauncher.getVelocity() >= nectarvelocity * 0.95
                     );
                 });
     }
@@ -159,7 +160,30 @@ public class LauncherPackage {
                 })
                 .setDone(() -> {
                     // return timer.
-                    return true; //return true after 5s?
+                    return (pollLauncher.getVelocity() >= pollenvelocity * 0.95
+                            && nectLauncher.getVelocity() >= nectarvelocity * 0.95); //return true after 5s?
+                })
+                .setEnd(endCondition -> {
+                    feeder.setPower(0);
+                });
+    }
+
+    public Command autoFeeding() {
+        return Command.build()
+                .setStart(() -> {
+                    // executed on start
+                    feeder.setPower(0.9);
+                    //back_feed.setPower(1);
+                })
+                .setExecute(() -> {
+                })
+                .setDone(() -> {
+                    // return timer.
+                    return (pollLauncher.getVelocity() >= pollenvelocity * 0.95
+                            && nectLauncher.getVelocity() >= nectarvelocity * 0.95); //return true after 5s?
+                })
+                .setEnd(endCondition -> {
+                    feeder.setPower(0);
                 });
     }
 
@@ -175,6 +199,20 @@ public class LauncherPackage {
                 .setDone(() -> {
                     // return timer.
                     return true; //return true after 5s?
+                });
+    }
+
+    public Command xPressed(boolean xWasPressed) {
+        return Command.build()
+                .setStart(() -> {
+                    // executed on start
+                    //back_feed.setPower(0);
+                })
+                .setExecute(() -> {
+                })
+                .setDone(() -> {
+                    // return timer.
+                    return xWasPressed; //return true after 5s?
                 });
     }
 
@@ -194,6 +232,7 @@ public class LauncherPackage {
 
     public Command totalLaunch() {
         return deadline(
+                xPressed(xWasPressed),
                 sequential(
                         //rotating(),
                         launching(),
@@ -207,9 +246,14 @@ public class LauncherPackage {
     public Command autoTotalLaunch() {
         return sequential(
                 //rotating(),
-                launching(),
-                feeding(),
-                waitMs(2000),
+                deadline(
+                    waitMs(2000),
+
+                    sequential(
+                        launching(),
+                        feeding()
+                    )
+                ),
                 stopLaunching(),
                 stopFeeding()
         );
@@ -305,6 +349,7 @@ public class LauncherPackage {
                 pollLauncher.setVelocity(0);
                 nectLauncher.setVelocity(0);
                 feeder.setPower(0);
+                xWasPressed = true;
                 //back_feed.setPower(0);
             }
 
@@ -327,6 +372,7 @@ public class LauncherPackage {
                     nectarvelocity = 2700;
                 }
             }
+            xWasPressed = false;
 
 
 
