@@ -20,4 +20,5 @@ dependencies {
     implementation 'com.pedropathing:tuning:1.0.1'
     implementation 'com.pedropathing.ivy:pedro:1.1.1'
     implementation 'com.acmerobotics.dashboard:dashboard:0.5.1'
+    implementation 'com.acmerobotics.slothboard:dashboard:0.3.2+0.6.0'
 }
