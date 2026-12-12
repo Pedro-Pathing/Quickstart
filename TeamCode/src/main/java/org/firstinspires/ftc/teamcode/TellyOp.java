@@ -19,9 +19,8 @@ public class TellyOp extends OpMode {
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     static final double SHOOTER_SPINUP_RPM = 4000;
-    static final double SHOOTER_RPM = 410;
+    static final double SHOOTER_RPM = 320;
     static final double SHOOTER_SETTLE_SECONDS = 2.0;
-    static final double SHOOTER_REVERSE_RPM = 250;
     static final double SHOOTER_RPM_TOLERANCE = 150;
     static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(0.0, 0.0, 0.0, 0.0);
 
@@ -110,40 +109,28 @@ public class TellyOp extends OpMode {
             readyToShoot = true;
         }
 
-        // Forward while shooting; reverse during intake/outtake, or with RB
+        // Shooter only ever spins forward, and only while shooting
         double shooterRpm = 0;
         if (shooting) {
             shooterRpm = spunUp ? SHOOTER_RPM : SHOOTER_SPINUP_RPM;
-        } else if (gamepad2.left_trigger_pressed || gamepad2.left_bumper
-                || gamepad2.right_bumper) {
-            shooterRpm = -SHOOTER_REVERSE_RPM;
         }
         shooterMotor.setVelocity(rpmToTicksPerSec(shooterRpm, SHOOTER_TICKS_PER_REV));
 
         // Intake and transfer
+        // B / X: intake + transfer (in / out), also while shooting
+        // LB / LT: intake only (in / out), ignored while shooting
         double intakeRpm = 0;
         double transferPower = 0;
-        if (shooting) {
-            // While shooting, both run only while B (feed) or X (back out) is held
-            if (gamepad2.b) {
-                intakeRpm = INTAKE_RPM;
-                transferPower = TRANSFER_POWER;
-            } else if (gamepad2.x) {
-                intakeRpm = -INTAKE_RPM;
-                transferPower = -TRANSFER_POWER;
-            }
-        } else if (gamepad2.left_bumper) {
-            intakeRpm = INTAKE_RPM;
-            transferPower = TRANSFER_POWER;
-        } else if (gamepad2.left_trigger_pressed) {
-            intakeRpm = -INTAKE_RPM;
-            transferPower = -TRANSFER_POWER;
-        } else if (gamepad2.b) {
+        if (gamepad2.b) {
             intakeRpm = INTAKE_RPM;
             transferPower = TRANSFER_POWER;
         } else if (gamepad2.x) {
             intakeRpm = -INTAKE_RPM;
             transferPower = -TRANSFER_POWER;
+        } else if (!shooting && gamepad2.left_bumper) {
+            intakeRpm = INTAKE_RPM;
+        } else if (!shooting && gamepad2.left_trigger_pressed) {
+            intakeRpm = -INTAKE_RPM;
         }
         intakeMotor.setVelocity(rpmToTicksPerSec(intakeRpm, INTAKE_TICKS_PER_REV));
         transferMotor.setPower(transferPower);
