@@ -33,7 +33,7 @@ public class ServoTest extends OpMode {
         }
 
         telemetry.addData("Current Target Angle",
-                gamepad1.b ? DOWN_ANGLE : UP_ANGLE);
+                gamepad1.y ? DOWN_ANGLE : UP_ANGLE);
         telemetry.update();
     }
 }

@@ -57,11 +57,15 @@ public class FlowerPathBlue extends LinearOpMode {
                 follow(follower, path1()),
                 shootFor(3000),
                 follow(follower, path2()),
-                follow(follower, path3()),
-                waitMs(2000),
+                intakeDuring(sequential(
+                        follow(follower, path3()),
+                        waitMs(2000)
+                )),
                 follow(follower, path4()),
-                follow(follower, path5()),
-                waitMs(2000),
+                intakeDuring(sequential(
+                        follow(follower, path5()),
+                        waitMs(2000)
+                )),
                 follow(follower, path6()),
                 follow(follower, path7()),
                 shootFor(5000),
@@ -79,7 +83,18 @@ public class FlowerPathBlue extends LinearOpMode {
                         waitMs(ms),
                         infinite(() -> runShooter())
                 ),
-                instant(() -> stopShooter())
+                instant(() -> stopMechanisms())
+        );
+    }
+
+    // Runs the intake while the given command runs, then stops it
+    private Command intakeDuring(Command command) {
+        return sequential(
+                race(
+                        command,
+                        infinite(() -> runIntake())
+                ),
+                instant(() -> stopMechanisms())
         );
     }
 
@@ -100,7 +115,17 @@ public class FlowerPathBlue extends LinearOpMode {
                 TellyOp.rpmToTicksPerSec(intakeRpm, TellyOp.INTAKE_TICKS_PER_REV));
     }
 
-    private void stopShooter() {
+    // Same as TellyOp left bumper: intake and transfer in, shooter slowly backwards
+    // so balls don't leave through the shooter early
+    private void runIntake() {
+        intakeMotor.setVelocity(
+                TellyOp.rpmToTicksPerSec(TellyOp.INTAKE_RPM, TellyOp.INTAKE_TICKS_PER_REV));
+        transferMotor.setPower(TellyOp.TRANSFER_POWER);
+        shooterMotor.setVelocity(
+                TellyOp.rpmToTicksPerSec(-TellyOp.SHOOTER_REVERSE_RPM, TellyOp.SHOOTER_TICKS_PER_REV));
+    }
+
+    private void stopMechanisms() {
         shooterMotor.setVelocity(0);
         transferMotor.setPower(0);
         intakeMotor.setVelocity(0);

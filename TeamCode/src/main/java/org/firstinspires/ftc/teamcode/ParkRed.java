@@ -16,8 +16,8 @@ import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
-@Autonomous(name = "AutoPath", group = "Autonomous")
-public class ShootAndParkRed extends LinearOpMode {
+@Autonomous(name = "ParkRed", group = "Autonomous")
+public class ParkRed extends LinearOpMode {
 
     private Follower follower;
 

@@ -14,7 +14,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 /**
  * Flywheel (shooter) velocity PIDF tuner. Shows on the Driver Station as "FlywheelTuner"
- * (group "Tuning"). Newer version of ShooterPIDFTuner (TeleopTuner.java), which still exists.
+ * (group "Tuning").
  *
  * WHAT IT DOES
  *   - Live graphs in FTC Dashboard: connect to the robot's Wi-Fi and open

@@ -32,24 +32,24 @@ public class FlowerPathRed extends LinearOpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    private final Pose start = poseFactory.of(59, 10, 90);
-    private final Pose path1 = poseFactory.of(59, 10, 270);
-    private final Pose point2Start = poseFactory.of(59, 10, 270);
-    private final Pose point2 = poseFactory.of(21.5156, 46.9122, 180);
-    private final Pose point2Control1 = poseFactory.of(31.0572, 21.7219, 0);
-    private final Pose point3 = poseFactory.of(9.0129, 47.1225, 179.0363);
-    private final Pose point4Start = poseFactory.of(9.0129, 47.1225, 180);
-    private final Pose point4 = poseFactory.of(25.0451, 46.7517, 180);
-    private final Pose point5 = poseFactory.of(8.5821, 46.8822, 179.5458);
-    private final Pose point6Start = poseFactory.of(8.5821, 46.8822, 180);
-    private final Pose point6 = poseFactory.of(26.8717, 47.283, 180);
-    private final Pose point7Start = poseFactory.of(26.8717, 47.283, 180);
-    private final Pose point7 = poseFactory.of(60.4408, 133.1816, 90);
-    private final Pose point7Control1 = poseFactory.of(7.7629, 106.7076, 0);
-    private final Pose point7Control2 = poseFactory.of(56.5557, 105.6771, 0);
-    private final Pose point8Start = poseFactory.of(60.4408, 133.1816, 90);
-    private final Pose point8 = poseFactory.of(14.0003, 118.5423, 0);
-    private final Pose point8Control1 = poseFactory.of(85.7779, 112.1081, 0);
+    private final Pose start = poseFactory.of(61.5, 12.5, 90);
+    private final Pose path1 = poseFactory.of(61.5, 12.5, 270);
+    private final Pose point2Start = poseFactory.of(61.5, 12.5, 270);
+    private final Pose point2 = poseFactory.of(24.0156, 49.4122, 180);
+    private final Pose point2Control1 = poseFactory.of(33.5572, 24.2219, 0);
+    private final Pose point3 = poseFactory.of(11.5129, 49.6225, 179.0363);
+    private final Pose point4Start = poseFactory.of(11.5129, 49.6225, 180);
+    private final Pose point4 = poseFactory.of(27.5451, 49.2517, 180);
+    private final Pose point5 = poseFactory.of(11.0821, 49.3822, 179.5458);
+    private final Pose point6Start = poseFactory.of(11.0821, 49.3822, 180);
+    private final Pose point6 = poseFactory.of(29.3717, 49.783, 180);
+    private final Pose point7Start = poseFactory.of(29.3717, 49.783, 180);
+    private final Pose point7 = poseFactory.of(62.9408, 135.6816, 90);
+    private final Pose point7Control1 = poseFactory.of(10.2629, 109.2076, 0);
+    private final Pose point7Control2 = poseFactory.of(59.0557, 108.1771, 0);
+    private final Pose point8Start = poseFactory.of(62.9408, 135.6816, 90);
+    private final Pose point8 = poseFactory.of(16.5003, 121.0423, 0);
+    private final Pose point8Control1 = poseFactory.of(88.2779, 114.6081, 0);
 
     // Autonomous routine
     public Command autoRoutine() {
@@ -57,11 +57,15 @@ public class FlowerPathRed extends LinearOpMode {
                 follow(follower, path1()),
                 shootFor(3000),
                 follow(follower, path2()),
-                follow(follower, path3()),
-                waitMs(2000),
+                intakeDuring(sequential(
+                        follow(follower, path3()),
+                        waitMs(2000)
+                )),
                 follow(follower, path4()),
-                follow(follower, path5()),
-                waitMs(2000),
+                intakeDuring(sequential(
+                        follow(follower, path5()),
+                        waitMs(2000)
+                )),
                 follow(follower, path6()),
                 follow(follower, path7()),
                 shootFor(5000),
@@ -79,7 +83,18 @@ public class FlowerPathRed extends LinearOpMode {
                         waitMs(ms),
                         infinite(() -> runShooter())
                 ),
-                instant(() -> stopShooter())
+                instant(() -> stopMechanisms())
+        );
+    }
+
+    // Runs the intake while the given command runs, then stops it
+    private Command intakeDuring(Command command) {
+        return sequential(
+                race(
+                        command,
+                        infinite(() -> runIntake())
+                ),
+                instant(() -> stopMechanisms())
         );
     }
 
@@ -100,7 +115,17 @@ public class FlowerPathRed extends LinearOpMode {
                 TellyOp.rpmToTicksPerSec(intakeRpm, TellyOp.INTAKE_TICKS_PER_REV));
     }
 
-    private void stopShooter() {
+    // Same as TellyOp left bumper: intake and transfer in, shooter slowly backwards
+    // so balls don't leave through the shooter early
+    private void runIntake() {
+        intakeMotor.setVelocity(
+                TellyOp.rpmToTicksPerSec(TellyOp.INTAKE_RPM, TellyOp.INTAKE_TICKS_PER_REV));
+        transferMotor.setPower(TellyOp.TRANSFER_POWER);
+        shooterMotor.setVelocity(
+                TellyOp.rpmToTicksPerSec(-TellyOp.SHOOTER_REVERSE_RPM, TellyOp.SHOOTER_TICKS_PER_REV));
+    }
+
+    private void stopMechanisms() {
         shooterMotor.setVelocity(0);
         transferMotor.setPower(0);
         intakeMotor.setVelocity(0);
