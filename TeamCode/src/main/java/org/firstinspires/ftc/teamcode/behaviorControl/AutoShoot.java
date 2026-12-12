@@ -14,7 +14,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-@Autonomous(name = "AutoShoot2", group = "Autonomous")
+@Autonomous(name = "AutoShoot", group = "Autonomous")
 public class AutoShoot extends LinearOpMode {
 
     private Follower follower;
