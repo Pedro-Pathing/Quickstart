@@ -1,0 +1,157 @@
+package org.firstinspires.ftc.teamcode;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.follower.ManualDrive;
+import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+import com.qualcomm.robotcore.hardware.Servo;
+
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+/**
+ * Driver TeleOp with the straight motor mapping ("shooterMotor" = shooter,
+ * "intakeMotor" = intake). The FlowerPath autos read their shooter/intake constants from here.
+ *
+ * Gamepad 1: left stick = drive, right stick X = turn, OPTIONS = re-zero field-centric heading.
+ * Gamepad 2:
+ *   RT (hold)   shooter at SHOOTER_RPM. While held: B = feed, X = back out.
+ *   LB          intake + transfer in (shooter slowly backwards)
+ *   LT          intake + transfer out (shooter slowly backwards)
+ *   B / X       intake + transfer forward / reverse
+ *   RB          shooter slowly backwards
+ *   Y (press)   toggle flower servo up/down
+ */
+@TeleOp(name = "teleeop", group = "Teleop")
+public class Teleeop extends OpMode {
+
+    // Shooter (flywheel)
+    static final double SHOOTER_TICKS_PER_REV = 28.0;
+    static final double SHOOTER_RPM = 4000;
+    static final double SHOOTER_REVERSE_RPM = 250;
+    static final double SHOOTER_RPM_TOLERANCE = 150;
+    // All zeros = not tuned yet, keep the hub's default velocity PIDF. Paste FlywheelTuner output here.
+    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(0.0, 0.0, 0.0, 0.0);
+
+    // Intake and transfer
+    static final double INTAKE_TICKS_PER_REV = 300;
+    static final double INTAKE_RPM = 1100;
+    static final double TRANSFER_POWER = 1.0;
+
+    // Flower servo (position = angle / 180)
+    static final double FLOWER_UP_ANGLE = 8;
+    static final double FLOWER_DOWN_ANGLE = 93;
+
+    private Follower follower;
+    private DcMotorEx shooterMotor;
+    private DcMotorEx intakeMotor;
+    private DcMotor transferMotor;
+    private Servo flowerServo;
+
+    private boolean flowerDown = false;
+    private boolean lastY = false;
+
+    static double rpmToTicksPerSec(double rpm, double ticksPerRev) {
+        return rpm * ticksPerRev / 60.0;
+    }
+
+    static boolean pidfTuned() {
+        return SHOOTER_PIDF.p != 0 || SHOOTER_PIDF.i != 0
+                || SHOOTER_PIDF.d != 0 || SHOOTER_PIDF.f != 0;
+    }
+
+    @Override
+    public void init() {
+        follower = Constants.create(hardwareMap);
+
+        shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
+        intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
+        transferMotor = hardwareMap.get(DcMotor.class, "transferMotor");
+        flowerServo = hardwareMap.get(Servo.class, "flowerMotor");
+
+        // Same directions as the FlowerPath autos
+        intakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        intakeMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+
+        transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+        shooterMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        if (pidfTuned()) {
+            shooterMotor.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, SHOOTER_PIDF);
+        }
+        shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+    }
+
+    @Override
+    public void start() {
+        follower.setPose(new Pose(0, 0, 0));
+        follower.update();
+        flowerServo.setPosition(FLOWER_UP_ANGLE / 180.0);
+    }
+
+    @Override
+    public void loop() {
+        // ---------- Drive (gamepad 1) ----------
+        // Face the robot away from you and press OPTIONS to re-zero field-centric heading.
+        if (gamepad1.options) {
+            Pose p = follower.pose();
+            follower.setPose(new Pose(p.x(), p.y(), 0));
+        }
+
+        follower.manual(ManualDrive.fieldCentric(
+                -gamepad1.left_stick_y,
+                -gamepad1.left_stick_x,
+                gamepad1.right_stick_x,
+                follower.pose().heading()));
+        follower.update();
+
+        // ---------- Shooter (gamepad 2) ----------
+        boolean shooting = gamepad2.right_trigger_pressed;
+        double measuredRpm = shooterMotor.getVelocity() * 60.0 / SHOOTER_TICKS_PER_REV;
+        // Readout only; it does not block feeding
+        boolean atSpeed = shooting && measuredRpm >= SHOOTER_RPM - SHOOTER_RPM_TOLERANCE;
+
+        double shooterRpm = 0;
+        if (shooting) {
+            shooterRpm = SHOOTER_RPM;
+        } else if (gamepad2.left_bumper || gamepad2.left_trigger_pressed || gamepad2.right_bumper) {
+            shooterRpm = -SHOOTER_REVERSE_RPM;
+        }
+        shooterMotor.setVelocity(rpmToTicksPerSec(shooterRpm, SHOOTER_TICKS_PER_REV));
+
+        // ---------- Intake and transfer (gamepad 2) ----------
+        int direction = 0; // 1 = in/forward, -1 = out/reverse
+        if (shooting) {
+            if (gamepad2.b) {
+                direction = 1;
+            } else if (gamepad2.x) {
+                direction = -1;
+            }
+        } else if (gamepad2.left_bumper || gamepad2.b) {
+            direction = 1;
+        } else if (gamepad2.left_trigger_pressed || gamepad2.x) {
+            direction = -1;
+        }
+        intakeMotor.setVelocity(rpmToTicksPerSec(direction * INTAKE_RPM, INTAKE_TICKS_PER_REV));
+        transferMotor.setPower(direction * TRANSFER_POWER);
+
+        // ---------- Flower servo (gamepad 2 Y toggles) ----------
+        if (gamepad2.y && !lastY) {
+            flowerDown = !flowerDown;
+        }
+        lastY = gamepad2.y;
+        double flowerAngle = flowerDown ? FLOWER_DOWN_ANGLE : FLOWER_UP_ANGLE;
+        flowerServo.setPosition(flowerAngle / 180.0);
+
+        telemetry.addData("Shooter RPM", "%.0f / %.0f", measuredRpm, shooterRpm);
+        telemetry.addData("At speed", atSpeed ? "YES" : "no");
+        telemetry.addData("Intake/transfer", direction > 0 ? "IN" : direction < 0 ? "OUT" : "off");
+        telemetry.addData("Flower", flowerDown ? "DOWN (%.0f°)" : "UP (%.0f°)", flowerAngle);
+        telemetry.update();
+    }
+}

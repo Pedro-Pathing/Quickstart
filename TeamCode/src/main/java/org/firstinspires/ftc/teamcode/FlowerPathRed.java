@@ -98,31 +98,31 @@ public class FlowerPathRed extends LinearOpMode {
         );
     }
 
-    // Same logic as TellyOp: reach the target RPM, then run transfer and intake
+    // Spin to Teleeop.SHOOTER_RPM; once within tolerance, run transfer and intake
     private void runShooter() {
-        double measuredRpm = shooterMotor.getVelocity() * 60.0 / TellyOp.SHOOTER_TICKS_PER_REV;
+        double measuredRpm = shooterMotor.getVelocity() * 60.0 / Teleeop.SHOOTER_TICKS_PER_REV;
 
-        if (measuredRpm >= TellyOp.SHOOTER_RPM - TellyOp.SHOOTER_RPM_TOLERANCE) {
+        if (measuredRpm >= Teleeop.SHOOTER_RPM - Teleeop.SHOOTER_RPM_TOLERANCE) {
             readyToShoot = true;
         }
 
         shooterMotor.setVelocity(
-                TellyOp.rpmToTicksPerSec(TellyOp.SHOOTER_RPM, TellyOp.SHOOTER_TICKS_PER_REV));
+                Teleeop.rpmToTicksPerSec(Teleeop.SHOOTER_RPM, Teleeop.SHOOTER_TICKS_PER_REV));
         // Transfer and intake stay off until the shooter is ready
-        transferMotor.setPower(readyToShoot ? TellyOp.TRANSFER_POWER : 0);
-        double intakeRpm = readyToShoot ? TellyOp.INTAKE_RPM : 0;
+        transferMotor.setPower(readyToShoot ? Teleeop.TRANSFER_POWER : 0);
+        double intakeRpm = readyToShoot ? Teleeop.INTAKE_RPM : 0;
         intakeMotor.setVelocity(
-                TellyOp.rpmToTicksPerSec(intakeRpm, TellyOp.INTAKE_TICKS_PER_REV));
+                Teleeop.rpmToTicksPerSec(intakeRpm, Teleeop.INTAKE_TICKS_PER_REV));
     }
 
-    // Same as TellyOp left bumper: intake and transfer in, shooter slowly backwards
+    // Same as teleeop left bumper: intake and transfer in, shooter slowly backwards
     // so balls don't leave through the shooter early
     private void runIntake() {
         intakeMotor.setVelocity(
-                TellyOp.rpmToTicksPerSec(TellyOp.INTAKE_RPM, TellyOp.INTAKE_TICKS_PER_REV));
-        transferMotor.setPower(TellyOp.TRANSFER_POWER);
+                Teleeop.rpmToTicksPerSec(Teleeop.INTAKE_RPM, Teleeop.INTAKE_TICKS_PER_REV));
+        transferMotor.setPower(Teleeop.TRANSFER_POWER);
         shooterMotor.setVelocity(
-                TellyOp.rpmToTicksPerSec(-TellyOp.SHOOTER_REVERSE_RPM, TellyOp.SHOOTER_TICKS_PER_REV));
+                Teleeop.rpmToTicksPerSec(-Teleeop.SHOOTER_REVERSE_RPM, Teleeop.SHOOTER_TICKS_PER_REV));
     }
 
     private void stopMechanisms() {
@@ -143,11 +143,11 @@ public class FlowerPathRed extends LinearOpMode {
 
         shooterMotor.setDirection(DcMotorSimple.Direction.REVERSE);
         shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        boolean pidfTuned = TellyOp.SHOOTER_PIDF.p != 0 || TellyOp.SHOOTER_PIDF.i != 0
-                || TellyOp.SHOOTER_PIDF.d != 0 || TellyOp.SHOOTER_PIDF.f != 0;
+        boolean pidfTuned = Teleeop.SHOOTER_PIDF.p != 0 || Teleeop.SHOOTER_PIDF.i != 0
+                || Teleeop.SHOOTER_PIDF.d != 0 || Teleeop.SHOOTER_PIDF.f != 0;
         if (pidfTuned) {
             shooterMotor.setPIDFCoefficients(
-                    DcMotor.RunMode.RUN_USING_ENCODER, TellyOp.SHOOTER_PIDF);
+                    DcMotor.RunMode.RUN_USING_ENCODER, Teleeop.SHOOTER_PIDF);
         }
         shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
     }
@@ -171,7 +171,7 @@ public class FlowerPathRed extends LinearOpMode {
             telemetry.addData("y", follower.pose().y());
             telemetry.addData("heading", follower.pose().heading());
             telemetry.addData("Shooter RPM",
-                    shooterMotor.getVelocity() * 60.0 / TellyOp.SHOOTER_TICKS_PER_REV);
+                    shooterMotor.getVelocity() * 60.0 / Teleeop.SHOOTER_TICKS_PER_REV);
             telemetry.addData("Ready to shoot", readyToShoot);
 
             if (follower.currentPath() != null) {
