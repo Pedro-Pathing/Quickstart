@@ -21,5 +21,13 @@ dependencies {
     implementation 'com.pedropathing:revhub:3.0.2'
     implementation 'com.pedropathing:tuning:1.0.3'
     implementation 'com.pedropathing.ivy:pedro:1.1.1'
-    implementation 'com.acmerobotics.dashboard:dashboard:0.6.0'
+    // Sloth-compatible fork of FTC Dashboard 0.6.0. com.pedropathing:tuning pulls in Sloth, which
+    // loads TeamCode in its own class loader. The plain dashboard then edits a different copy of
+    // the @Config fields than the OpMode reads, so Config tab changes never reach the robot.
+    implementation 'com.acmerobotics.slothboard:dashboard:0.3.2+0.6.0'
+}
+
+// Keep the plain dashboard out in case some library pulls it in again
+configurations.configureEach {
+    exclude group: 'com.acmerobotics.dashboard'
 }
