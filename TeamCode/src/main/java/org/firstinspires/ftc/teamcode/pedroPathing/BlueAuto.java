@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.pedroPathing;
 
+import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import com.pedropathing.api.PoseFactory;
@@ -9,35 +10,28 @@ import com.pedropathing.paths.Path;
 import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.Servo;
 
-import org.firstinspires.ftc.teamcode.HiveStatusChecker;
 import org.firstinspires.ftc.teamcode.Robot;
-import org.firstinspires.ftc.teamcode.TurretTracker;
+import org.firstinspires.ftc.teamcode.TurretZero;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
- * Blue Competition Autonomous (exact 180° field mirror of {@link RedAuto}, 30s generous timing
- * budget, 144x144 field, midline X = 72"):
+ * Blue Competition Autonomous (same logic, flywheel speed and turret angles as {@link RedAuto}; only the paths differ):
  * <ol>
- *   <li>Starts at {@code (144, 60, 180°)} on the X &gt;= 72" half (Blue Pipeline 3) and shoots
- *       all preloaded pollen into the Blue Hive.</li>
- *   <li>Steps slightly forward and turns left 90° to {@code (132, 60, 270°)}, drives straight to
- *       the bottom-right corner {@code (132, 16, 270°)}, and sweeps along the wall to
- *       {@code (108, 12, 180°)} with the intake running continuously the entire time, then shuts
- *       intake off.</li>
- *   <li>Returns to {@code (132, 60, 180°)} (starting position + 12" into field) and checks via
- *       {@link HiveStatusChecker} whether the turret can still see the Blue Hive AprilTags:
- *       <ul>
- *         <li><b>AprilTags visible (Hive UP):</b> Stays at {@code (132, 60, 180°)} and shoots the
- *             corner pollen into the same Blue Hive (Pipeline 3).</li>
- *         <li><b>AprilTags NOT visible (Hive TIPPED):</b> Drives through the middle of the field
- *             {@code (72, 60, 270°)} while rotating 180° to {@code (12, 60, 0°)}. Crossing below
- *             {@code X = 72"} automatically switches Limelight to Blue Pipeline 2, then shoots the
- *             corner pollen into the far Blue Hive.</li>
- *       </ul>
- *   </li>
+ *   <li>Shoots the preload from the start pose {@code (86.75, 133.62, 0°)}; every shot feeds only while the flywheel is at speed.</li>
+ *   <li>Runs the intake, drives to Stack 1 and keeps intaking there for 2 s.</li>
+ *   <li>Stops the intake, curves to the Stack 1 shooting spot and shoots.</li>
+ *   <li>Drives to the Stack 2 approach, pulls the flower arm down and starts the intake, then pauses briefly so the arm settles.</li>
+ *   <li>Drives into Stack 2 and keeps intaking for 3 s.</li>
+ *   <li>Shoots Stack 2 from that same position.</li>
+ *   <li>Parks.</li>
  * </ol>
+ * The turret is not vision-tracked here: it is driven to hard-coded turret angles for each shot,
+ * measured with the "Turret Encoder Test" teleop. Both use the zero saved in {@code turretZero.txt},
+ * so the angles mean the same thing here as in that teleop. The turret must start within ±65° of
+ * that zero (the range where the 2.75:1 encoder reading is unique).
  */
 @Autonomous(name = "Blue Auto", group = "Competition", preselectTeleOp = "TurretTrackerTeleop")
 public class BlueAuto extends OpMode {
@@ -45,75 +39,115 @@ public class BlueAuto extends OpMode {
     private static final PoseFactory PF = PoseFactory.degrees();
     private static final String ALLIANCE = "BLUE";
 
-    // Generous 30-second autonomous timing constants
     private static final int SHOOT_RPM = 1475;
-    private static final double RPM_READY_TOLERANCE = 75.0;
-    private static final double AIM_TIMEOUT_MS = 2200.0;
-    private static final double SPINUP_TIMEOUT_MS = 3200.0;
-    private static final double FEED_TIME_MS = 3200.0;
-    private static final double INTAKE_SETTLE_MS = 700.0;
-    private static final double HIVE_CHECK_WINDOW_MS = 1000.0;
-    private static final int HIVE_CHECK_MIN_FRAMES = 3;
+    private static final double FEED_TIME_MS = 2000.0;      // total time the intake feeds while at speed
+    private static final double SHOOT_TIMEOUT_MS = 5000.0;  // safety cap if the flywheel never reaches speed
+    private static final double FLOWER_DROP_MS = 500.0;     // let the flower arm settle before driving into Stack 2
+    private static final double STACK1_DRIVE_TIMEOUT_MS = 3000.0; // leave Stack 1 drive after this even if path isn't done
+    private static final double STACK1_INTAKE_WAIT_MS = 2000.0;
+    private static final double STACK2_INTAKE_WAIT_MS = 3000.0;
     private static final double PATH_TIMEOUT_MS = 6000.0;
 
-    private static final double FLOWER_UP_POSITION = 0.1;
+    // Hard-coded turret aim: "Turret angle (deg)" from the Turret Encoder Test teleop.
+    // 0.0 = straight ahead (the saved zero).
+    private static final double PRELOAD_TURRET_DEG = 90.0;
+    private static final double STACK1_TURRET_DEG = 142.0;
+    private static final double STACK2_TURRET_DEG = 175.0;
 
-    // Field poses (inches, degrees; exact 180° mirror of RedAuto across (72, 72))
-    private final Pose startPose          = PF.of(144, 60, 180); // Starting position facing Blue Hive (Pipe 3)
-    private final Pose forwardTurnPose    = PF.of(132, 60, 270); // Slightly forward + turn left 90°
-    private final Pose cornerEntryPose    = PF.of(132, 16, 270); // Straight down to the corner
-    private final Pose wallIntakeEndPose  = PF.of(108, 12, 180); // Sweep along the wall intaking corner pollen
-    private final Pose checkHivePose      = PF.of(132, 60, 180); // Start + 12" facing Blue Hive to check if tipped
-    private final Pose middleTurnPose     = PF.of(72, 60, 270);  // Cross middle of map mid-180° (auto-switches to Pipe 2)
-    private final Pose otherSideShootPose = PF.of(12, 60, 0);    // Opposite side facing 0° toward far Blue Hive (Pipe 2)
+    // Same encoder setup and controller as TurretEncoderTest
+    private static final String TURRET_ENCODER_NAME = "turretEncoder";
+    private static final double ENCODER_PER_TURRET = 2.75;    // encoder spins 2.75x per turret turn
+    private static final double TURRET_KP = 0.02;             // power per turret degree of error
+    private static final double TURRET_MIN_POWER = 0.08;
+    private static final double TURRET_MAX_POWER = 0.5;
+    private static final double TURRET_TOLERANCE_DEG = 2.0;
+
+    private static final double FLOWER_UP_POSITION = 0.1;
+    private static final double FLOWER_DOWN_POSITION = 0.58;
+
+    // Field poses (inches, degrees)
+    private final Pose start                    = PF.of(86.7518, 133.6181, 0);
+    private final Pose intakeStack1             = PF.of(132.8521, 134.9032, 0);
+    private final Pose shootStack1Start         = PF.of(132.8521, 134.9032, 0);
+    private final Pose shootStack1              = PF.of(117.4221, 24.4405, 270);
+    private final Pose shootStack1Control1      = PF.of(114.6217, 128.6606, 0);
+    private final Pose initialIntakeStack2Start = PF.of(117.4221, 24.4405, 270);
+    private final Pose initialIntakeStack2      = PF.of(94.947, 24.5925, 270);
+    private final Pose intakeStack2Start        = PF.of(94.947, 24.5925, 270);
+    private final Pose intakeStack2             = PF.of(94.9098, 18.7114, 270);
+    private final Pose parkStart                = PF.of(94.9098, 18.7114, 270);
+    private final Pose park                     = PF.of(128.4289, 26.8775, 270);
 
     private enum State {
-        SPINUP_PRELOAD,
         SHOOT_PRELOAD,
-        STEP_FORWARD_AND_TURN,
-        DRIVE_STRAIGHT_TO_CORNER,
-        SWEEP_WALL_INTAKE,
-        INTAKE_SETTLE,
-        RETURN_TO_CHECK_HIVE,
-        CHECK_HIVE_STATUS,
-        SPINUP_SAME_HIVE,
-        SHOOT_SAME_HIVE,
-        CROSS_MIDDLE_HALF,
-        FINISH_180_TO_OTHER_SIDE,
-        SPINUP_OTHER_HIVE,
-        SHOOT_OTHER_HIVE,
+        INTAKE_STACK1,
+        WAIT_INTAKE_STACK1,
+        DRIVE_TO_SHOOT_STACK1,
+        SHOOT_STACK1,
+        DRIVE_TO_INITIAL_INTAKE_STACK2,
+        DROP_FLOWER_ARM,
+        INTAKE_STACK2,
+        WAIT_INTAKE_STACK2,
+        SHOOT_STACK2,
+        PARK,
         DONE
     }
 
     private Robot robot;
-    private TurretTracker tracker;
-    private HiveStatusChecker hiveChecker;
+    private AnalogInput turretEncoder;
     private Follower follower;
     private Servo flowerServo;
     private Timer stateTimer;
-    private State state = State.SPINUP_PRELOAD;
+    private State state = State.SHOOT_PRELOAD;
+    private double feedMs;
+    private double lastShootElapsedMs;
 
-    private Path stepForwardTurnPath()   { return line(startPose, forwardTurnPose).linear(startPose, forwardTurnPose); }
-    private Path driveToCornerPath()     { return line(forwardTurnPose, cornerEntryPose).linear(forwardTurnPose, cornerEntryPose); }
-    private Path wallSweepPath()         { return line(cornerEntryPose, wallIntakeEndPose).linear(cornerEntryPose, wallIntakeEndPose); }
-    private Path returnToCheckPath()     { return line(wallIntakeEndPose, checkHivePose).linear(wallIntakeEndPose, checkHivePose); }
-    private Path crossMiddlePath()       { return line(checkHivePose, middleTurnPose).linear(checkHivePose, middleTurnPose); }
-    private Path finishOtherSidePath()   { return line(middleTurnPose, otherSideShootPose).linear(middleTurnPose, otherSideShootPose); }
+    // Turret angle tracking, matching TurretEncoderTest
+    private boolean turretZeroLoaded;
+    private double zeroEncoderDeg;            // absolute encoder angle (0-360) that is turret 0°
+    private double turretDirection = 1.0;     // saved with the zero (Y in Turret Encoder Test)
+    private double lastRawEncoderDeg;
+    private double encoderFromZeroDeg;        // unwrapped encoder degrees relative to the zero
+    private double turretTargetDeg;
+    private boolean turretOnTarget;
+
+    private Path intakeStack1Path() {
+        return line(start, intakeStack1).linear(start, intakeStack1);
+    }
+
+    private Path shootStack1Path() {
+        return curve(shootStack1Start, shootStack1Control1, shootStack1).linear(shootStack1Start, shootStack1);
+    }
+
+    private Path initialIntakeStack2Path() {
+        return line(initialIntakeStack2Start, initialIntakeStack2).linear(initialIntakeStack2Start, initialIntakeStack2);
+    }
+
+    private Path intakeStack2Path() {
+        return line(intakeStack2Start, intakeStack2).linear(intakeStack2Start, intakeStack2);
+    }
+
+    private Path parkPath() {
+        return line(parkStart, park).linear(parkStart, park);
+    }
 
     @Override
     public void init() {
         Robot.updateAlliance(ALLIANCE);
         stateTimer = new Timer();
-        hiveChecker = new HiveStatusChecker(HIVE_CHECK_WINDOW_MS, HIVE_CHECK_MIN_FRAMES);
         robot = new Robot(hardwareMap, telemetry);
-        tracker = new TurretTracker(robot);
-        tracker.setAlliance(ALLIANCE);
-        tracker.setAutoFieldHalfSwitchEnabled(true);
-        tracker.zeroTurretEncoder();
-        tracker.start();
+        try {
+            turretEncoder = hardwareMap.get(AnalogInput.class, TURRET_ENCODER_NAME);
+            lastRawEncoderDeg = readRawEncoderDeg();
+        } catch (Exception e) {
+            turretEncoder = null;
+        }
+        turretZeroLoaded = loadTurretZero();
+        encoderFromZeroDeg = wrap180(lastRawEncoderDeg - zeroEncoderDeg);
+        setTurretTarget(PRELOAD_TURRET_DEG);
 
         follower = Constants.create(hardwareMap);
-        follower.setPose(startPose);
+        follower.setPose(start);
 
         robot.gate.close();
         try {
@@ -123,19 +157,21 @@ public class BlueAuto extends OpMode {
             flowerServo = null;
         }
 
-        telemetry.addLine("Blue Auto Initialized: (144,60) Preload -> Corner Wall Intake -> Check (132,60) -> Same or (12,60)");
-        telemetry.addData("Auto Field-Half Pipeline", "ON (BLUE: X<72=Pipe 2, X>72=Pipe 3 | Current=Pipe %d)",
-                tracker.getPipelineIndex());
+        telemetry.addLine("Blue Auto Initialized: Preload -> Stack 1 -> Stack 2 -> Park");
+        if (turretEncoder == null) {
+            telemetry.addLine("WARNING: turretEncoder NOT FOUND - turret will not aim");
+        } else if (!turretZeroLoaded) {
+            telemetry.addLine("WARNING: no turretZero.txt - run Turret Encoder Test and press X to set 0. Turret will not aim");
+        } else {
+            telemetry.addData("Turret angle", "%.1f° (must be within ±65° of 0)", getTurretDeg());
+        }
         telemetry.update();
     }
 
     @Override
     public void start() {
-        tracker.setAlliance(ALLIANCE);
-        tracker.setAutoFieldHalfSwitchEnabled(true);
-        tracker.resetControllerState();
-        hiveChecker.reset();
-        setState(State.SPINUP_PRELOAD);
+        setTurretTarget(PRELOAD_TURRET_DEG);
+        setState(State.SHOOT_PRELOAD);
     }
 
     @Override
@@ -145,18 +181,14 @@ public class BlueAuto extends OpMode {
         Robot.lastKnownPose = pose;
 
         updateStateMachine(pose);
+        updateTurret();
 
         telemetry.addData("State", "%s (%.0f ms)", state, stateTimer.milliseconds());
-        telemetry.addData("Pipeline", "Pipe %d | TagVisible=%s",
-                tracker.getPipelineIndex(), tracker.isTargetVisible());
-        telemetry.addData("Hive Check", "%s (seen=%d/%d frames)",
-                hiveChecker.getLastStatus(),
-                hiveChecker.getDetectedFrames(),
-                hiveChecker.getMinDetectedFrames());
         telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
                 robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
-        tracker.addTelemetry(telemetry);
+        telemetry.addData("Turret", "angle=%.1f° | target=%.1f° | onTarget=%s",
+                getTurretDeg(), turretTargetDeg, turretOnTarget);
         telemetry.update();
     }
 
@@ -164,203 +196,198 @@ public class BlueAuto extends OpMode {
         double elapsed = stateTimer.milliseconds();
 
         switch (state) {
-            case SPINUP_PRELOAD:
-                robot.gate.close();
-                robot.shooter.setRPM(SHOOT_RPM);
-                tracker.update(true, false, 0.0, pose);
-
-                if (isReadyToShoot(elapsed)) {
-                    robot.gate.open();
-                    robot.intake.feedBalls();
-                    setState(State.SHOOT_PRELOAD);
-                }
-                break;
-
+            // 1. Shoot the preload
             case SHOOT_PRELOAD:
-                robot.shooter.setRPM(SHOOT_RPM);
-                robot.gate.open();
-                robot.intake.feedBalls();
-                tracker.update(true, false, 0.0, pose);
-
-                if (elapsed >= FEED_TIME_MS) {
-                    robot.gate.close();
-                    robot.shooter.stopShoot();
-                    robot.turret.stop();
-                    // Start intake as we step slightly forward and turn left 90°
+                if (shoot(pose, elapsed)) {
+                    // 2. Start the intake and go intake Stack 1
                     robot.intake.startIntake();
-                    follower.follow(stepForwardTurnPath());
-                    setState(State.STEP_FORWARD_AND_TURN);
+                    follower.follow(intakeStack1Path());
+                    setState(State.INTAKE_STACK1);
                 }
                 break;
 
-            case STEP_FORWARD_AND_TURN:
+            case INTAKE_STACK1:
                 robot.intake.startIntake();
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    follower.follow(driveToCornerPath());
-                    setState(State.DRIVE_STRAIGHT_TO_CORNER);
-                }
+                // Move on once the path is done, or after 3 s at the stack if the follower never settles
+                if (!follower.isBusy() || elapsed >= STACK1_DRIVE_TIMEOUT_MS) setState(State.WAIT_INTAKE_STACK1);
                 break;
 
-            case DRIVE_STRAIGHT_TO_CORNER:
+            case WAIT_INTAKE_STACK1:
+                // Hold at Stack 1 and keep intaking for 2 s
                 robot.intake.startIntake();
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    follower.follow(wallSweepPath());
-                    setState(State.SWEEP_WALL_INTAKE);
-                }
-                break;
-
-            case SWEEP_WALL_INTAKE:
-                robot.intake.startIntake();
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    setState(State.INTAKE_SETTLE);
-                }
-                break;
-
-            case INTAKE_SETTLE:
-                robot.intake.startIntake();
-                tracker.update(false, false, 0.0, pose);
-                if (elapsed >= INTAKE_SETTLE_MS) {
-                    // Turn intake OFF after collecting all corner wall balls
+                if (elapsed >= STACK1_INTAKE_WAIT_MS) {
+                    // 3. Stop the intake and drive to the Stack 1 shooting spot
                     robot.intake.stopIntake();
-                    if (tracker.isEncoderConnected()) {
-                        tracker.requestReturnToZero();
-                    }
-                    follower.follow(returnToCheckPath());
-                    setState(State.RETURN_TO_CHECK_HIVE);
-                }
-                break;
-
-            case RETURN_TO_CHECK_HIVE:
-                // Return to (132, 60, 180°) while centering turret to inspect the Blue Hive AprilTags
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    tracker.cancelReturnToZero();
-                    tracker.resetControllerState();
-                    hiveChecker.reset();
-                    setState(State.CHECK_HIVE_STATUS);
-                }
-                break;
-
-            case CHECK_HIVE_STATUS:
-                // Check if Limelight (Blue Pipe 3) can still see the Blue Hive AprilTags
-                tracker.update(true, false, 0.0, pose);
-                HiveStatusChecker.HiveStatus status = hiveChecker.update(tracker.isTargetVisible(), elapsed);
-                if (status == HiveStatusChecker.HiveStatus.UP) {
-                    // Hive is still UP -> shoot the corner balls into this same Blue Hive (Pipe 3)
                     robot.shooter.setRPM(SHOOT_RPM);
-                    setState(State.SPINUP_SAME_HIVE);
-                } else if (status == HiveStatusChecker.HiveStatus.DOWN) {
-                    // Hive is TIPPED -> cross through middle of map while doing a 180° to (12, 60, 0°)
-                    if (tracker.isEncoderConnected()) {
-                        tracker.requestReturnToZero();
-                    }
-                    follower.follow(crossMiddlePath());
-                    setState(State.CROSS_MIDDLE_HALF);
+                    setTurretTarget(STACK1_TURRET_DEG);
+                    follower.follow(shootStack1Path());
+                    setState(State.DRIVE_TO_SHOOT_STACK1);
                 }
                 break;
 
-            case SPINUP_SAME_HIVE:
-                robot.gate.close();
+            case DRIVE_TO_SHOOT_STACK1:
                 robot.shooter.setRPM(SHOOT_RPM);
-                tracker.update(true, false, 0.0, pose);
+                if (pathDone(elapsed)) setState(State.SHOOT_STACK1);
+                break;
 
-                if (isReadyToShoot(elapsed)) {
-                    robot.gate.open();
-                    robot.intake.feedBalls();
-                    setState(State.SHOOT_SAME_HIVE);
+            case SHOOT_STACK1:
+                if (shoot(pose, elapsed)) {
+                    // 4. Move to the Stack 2 approach
+                    follower.follow(initialIntakeStack2Path());
+                    setState(State.DRIVE_TO_INITIAL_INTAKE_STACK2);
                 }
                 break;
 
-            case SHOOT_SAME_HIVE:
+            case DRIVE_TO_INITIAL_INTAKE_STACK2:
+                if (pathDone(elapsed)) {
+                    // Pull the flower arm down and start the intake before going into Stack 2
+                    if (flowerServo != null) flowerServo.setPosition(FLOWER_DOWN_POSITION);
+                    robot.intake.startIntake();
+                    setState(State.DROP_FLOWER_ARM);
+                }
+                break;
+
+            case DROP_FLOWER_ARM:
+                robot.intake.startIntake();
+                if (elapsed >= FLOWER_DROP_MS) {
+                    // 5. Move into Stack 2
+                    follower.follow(intakeStack2Path());
+                    setState(State.INTAKE_STACK2);
+                }
+                break;
+
+            case INTAKE_STACK2:
+                robot.intake.startIntake();
+                if (pathDone(elapsed)) {
+                    setTurretTarget(STACK2_TURRET_DEG);
+                    setState(State.WAIT_INTAKE_STACK2);
+                }
+                break;
+
+            case WAIT_INTAKE_STACK2:
+                // Hold position and keep intaking for 3 s; pre-spin the flywheel and pre-aim meanwhile
+                robot.intake.startIntake();
                 robot.shooter.setRPM(SHOOT_RPM);
-                robot.gate.open();
-                robot.intake.feedBalls();
-                tracker.update(true, false, 0.0, pose);
-
-                if (elapsed >= FEED_TIME_MS) {
-                    robot.intake.stopFeeding();
-                    robot.gate.close();
-                    robot.shooter.stopShoot();
-                    robot.turret.stop();
-                    setState(State.DONE);
+                if (elapsed >= STACK2_INTAKE_WAIT_MS) {
+                    robot.intake.stopIntake();
+                    if (flowerServo != null) flowerServo.setPosition(FLOWER_UP_POSITION);
+                    // 6. Shoot from this same position
+                    setState(State.SHOOT_STACK2);
                 }
                 break;
 
-            case CROSS_MIDDLE_HALF:
-                // Crossing below X = 72" automatically switches Blue pipeline 3 -> 2
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    robot.shooter.setRPM(SHOOT_RPM); // pre-spin flywheel while completing 180° to (12, 60)
-                    follower.follow(finishOtherSidePath());
-                    setState(State.FINISH_180_TO_OTHER_SIDE);
+            case SHOOT_STACK2:
+                if (shoot(pose, elapsed)) {
+                    // 7. Park
+                    follower.follow(parkPath());
+                    setState(State.PARK);
                 }
                 break;
 
-            case FINISH_180_TO_OTHER_SIDE:
-                robot.shooter.setRPM(SHOOT_RPM);
-                // X < 72" keeps Blue Pipeline 2 active automatically
-                tracker.update(false, false, 0.0, pose);
-                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    tracker.cancelReturnToZero();
-                    tracker.resetControllerState();
-                    setState(State.SPINUP_OTHER_HIVE);
-                }
-                break;
-
-            case SPINUP_OTHER_HIVE:
-                robot.gate.close();
-                robot.shooter.setRPM(SHOOT_RPM);
-                tracker.update(true, false, 0.0, pose);
-
-                if (isReadyToShoot(elapsed)) {
-                    robot.gate.open();
-                    robot.intake.feedBalls();
-                    setState(State.SHOOT_OTHER_HIVE);
-                }
-                break;
-
-            case SHOOT_OTHER_HIVE:
-                robot.shooter.setRPM(SHOOT_RPM);
-                robot.gate.open();
-                robot.intake.feedBalls();
-                tracker.update(true, false, 0.0, pose);
-
-                if (elapsed >= FEED_TIME_MS) {
-                    robot.intake.stopFeeding();
-                    robot.gate.close();
-                    robot.shooter.stopShoot();
-                    robot.turret.stop();
-                    setState(State.DONE);
-                }
+            case PARK:
+                if (pathDone(elapsed)) setState(State.DONE);
                 break;
 
             case DONE:
                 robot.intake.stopIntake();
                 robot.gate.close();
                 robot.shooter.stopShoot();
-                robot.turret.stop();
                 break;
         }
     }
 
-    private boolean isReadyToShoot(double elapsedMs) {
-        boolean flywheelReady = robot.shooter.getVelocity() >= (SHOOT_RPM - RPM_READY_TOLERANCE);
-        boolean aimReady = tracker.isLockedOnTarget() || elapsedMs >= AIM_TIMEOUT_MS;
-        return (flywheelReady && aimReady) || elapsedMs >= SPINUP_TIMEOUT_MS;
+    /**
+     * Shoots at the hard-coded turret angle. The flywheel spins the whole time, but the intake only
+     * feeds while {@link org.firstinspires.ftc.teamcode.Shooter#reachedSpeed()} is true and the
+     * turret is on its target angle, so it pauses whenever a shot drops the flywheel below speed. Returns true (with everything shut off) once
+     * the intake has fed for {@link #FEED_TIME_MS} in total, or after {@link #SHOOT_TIMEOUT_MS}.
+     */
+    private boolean shoot(Pose pose, double elapsedMs) {
+        robot.shooter.setRPM(SHOOT_RPM);
+        robot.gate.open();
+
+        double dtMs = elapsedMs - lastShootElapsedMs;
+        lastShootElapsedMs = elapsedMs;
+        if (robot.shooter.reachedSpeed() && turretOnTarget) {
+            robot.intake.feedBalls();
+            feedMs += dtMs;
+        } else {
+            robot.intake.stopFeeding();
+        }
+
+        if (feedMs >= FEED_TIME_MS || elapsedMs >= SHOOT_TIMEOUT_MS) {
+            robot.intake.stopFeeding();
+            robot.gate.close();
+            robot.shooter.stopShoot();
+            return true;
+        }
+        return false;
+    }
+
+    /** Sets the turret angle (degrees from the saved zero) to aim at; held until a new target is set. */
+    private void setTurretTarget(double turretDeg) {
+        turretTargetDeg = turretDeg;
+        turretOnTarget = false;
+    }
+
+    /** Drives the turret toward its target angle, same control as TurretEncoderTest. Call once per loop. */
+    private void updateTurret() {
+        if (turretEncoder == null || !turretZeroLoaded) {
+            robot.turret.stop();
+            turretOnTarget = true; // can't aim without the encoder/zero; don't block shooting
+            return;
+        }
+        double raw = readRawEncoderDeg();
+        encoderFromZeroDeg += wrap180(raw - lastRawEncoderDeg);
+        lastRawEncoderDeg = raw;
+
+        double error = turretTargetDeg - getTurretDeg();
+        turretOnTarget = Math.abs(error) <= TURRET_TOLERANCE_DEG;
+        if (turretOnTarget) {
+            robot.turret.stop();
+        } else {
+            double power = Math.max(TURRET_MIN_POWER, Math.min(TURRET_MAX_POWER, Math.abs(error) * TURRET_KP));
+            robot.turret.turn(Math.signum(error) * power);
+        }
+    }
+
+    private double getTurretDeg() {
+        return turretDirection * encoderFromZeroDeg / ENCODER_PER_TURRET;
+    }
+
+    private double readRawEncoderDeg() {
+        return turretEncoder.getVoltage() / turretEncoder.getMaxVoltage() * 360.0;
+    }
+
+    /** Loads the shared turret zero and direction (set with X / Y in Turret Encoder Test). */
+    private boolean loadTurretZero() {
+        TurretZero saved = TurretZero.load();
+        if (saved == null) return false;
+        zeroEncoderDeg = saved.zeroEncoderDeg;
+        turretDirection = saved.direction;
+        return true;
+    }
+
+    private static double wrap180(double deg) {
+        while (deg > 180) deg -= 360;
+        while (deg < -180) deg += 360;
+        return deg;
+    }
+
+    private boolean pathDone(double elapsedMs) {
+        return !follower.isBusy() || elapsedMs >= PATH_TIMEOUT_MS;
     }
 
     private void setState(State next) {
         state = next;
         stateTimer.reset();
+        feedMs = 0.0;
+        lastShootElapsedMs = 0.0;
     }
 
     @Override
     public void stop() {
         if (follower != null) Robot.lastKnownPose = follower.pose();
-        if (tracker != null) tracker.stop();
         if (robot != null) {
             robot.intake.stopIntake();
             robot.gate.close();

@@ -3,11 +3,8 @@ package org.firstinspires.ftc.teamcode;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.AnalogInput;
-import com.qualcomm.robotcore.util.ReadWriteFile;
 
-import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 
-import java.io.File;
 
 /**
  * Tests the absolute (analog) bore encoder on the turret.
@@ -20,11 +17,12 @@ import java.io.File;
  * of turret per revolution, the turret must start within +/-65 deg of the saved zero.
  *
  * Gamepad 1:
- *   D-Pad Left / Right : turn turret +10 / -10 deg (left = same direction as teleop left)
+ *   D-Pad Left / Right : turn turret -10 / +10 deg
  *   D-Pad Up / Down    : max turret power +/- 0.05
  *   B                  : return turret to 0 deg
  *   X                  : set 0 deg at the current position and save it
- *   Y                  : flip the encoder direction (if the angle goes negative when it should be positive) and save it
+ *   Y                  : flip the encoder direction and save it. Only one setting is stable: if the turret spins
+ *                      in circles after a D-pad press, press Y again. Y does NOT change which way D-pad turns.
  */
 @TeleOp(name = "Turret Encoder Test", group = "Test")
 public class TurretEncoderTest extends OpMode {
@@ -39,11 +37,8 @@ public class TurretEncoderTest extends OpMode {
     private static final double KP = 0.02;
     private static final double MIN_POWER = 0.08;
 
-    private static final String ZERO_FILE = "turretZero.txt";
-
     private Turret turret;
     private AnalogInput encoder;
-    private File zeroFile;
 
     private double testPower = Turret.DEFAULT_TURRET_POWER;
     private double direction = 1.0;
@@ -60,7 +55,6 @@ public class TurretEncoderTest extends OpMode {
     public void init() {
         turret = new Turret(hardwareMap);
         encoder = hardwareMap.get(AnalogInput.class, ENCODER_NAME);
-        zeroFile = AppUtil.getInstance().getSettingsFile(ZERO_FILE);
 
         lastEncoderDeg = readEncoderDegrees();
         if (!loadZero()) {
@@ -87,8 +81,8 @@ public class TurretEncoderTest extends OpMode {
         // ---- Inputs ----
         if (gamepad1.dpad_up && !lastUp) testPower = Math.min(1.0, testPower + 0.05);
         if (gamepad1.dpad_down && !lastDown) testPower = Math.max(0.05, testPower - 0.05);
-        if (gamepad1.dpad_left && !lastLeft) targetDeg += STEP_DEG;
-        if (gamepad1.dpad_right && !lastRight) targetDeg -= STEP_DEG;
+        if (gamepad1.dpad_left && !lastLeft) targetDeg -= STEP_DEG;
+        if (gamepad1.dpad_right && !lastRight) targetDeg += STEP_DEG;
         if (gamepad1.b) targetDeg = 0;
         if (gamepad1.x && !lastX) {
             zeroEncoderDeg = encoderDeg;
@@ -147,19 +141,15 @@ public class TurretEncoderTest extends OpMode {
     }
 
     private void saveZero() {
-        ReadWriteFile.writeFile(zeroFile, zeroEncoderDeg + "," + direction);
+        TurretZero.save(zeroEncoderDeg, direction);
     }
 
     private boolean loadZero() {
-        try {
-            if (!zeroFile.exists()) return false;
-            String[] parts = ReadWriteFile.readFile(zeroFile).trim().split(",");
-            zeroEncoderDeg = Double.parseDouble(parts[0]);
-            direction = Double.parseDouble(parts[1]) < 0 ? -1.0 : 1.0;
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+        TurretZero saved = TurretZero.load();
+        if (saved == null) return false;
+        zeroEncoderDeg = saved.zeroEncoderDeg;
+        direction = saved.direction;
+        return true;
     }
 
     @Override

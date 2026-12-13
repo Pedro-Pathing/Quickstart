@@ -20,7 +20,7 @@ public class Robot {
     public static final int RED_GOAL_Y = 144;
     public static final int BLUE_GOAL_X = 0;
     public static final int BLUE_GOAL_Y = 144;
-    public static final double FIELD_MIDLINE_X_IN = 72.0;
+    public static final double FIELD_MIDLINE_Y_IN = 72.0;
 
     public static String currentAlliance = "RED";
     public static int current_pipeline_id = PIPELINE_ID_RED;

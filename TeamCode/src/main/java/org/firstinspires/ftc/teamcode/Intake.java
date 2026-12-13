@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 
 public class Intake {
     public static final double DEFAULT_INTAKE_POWER = 1.0;
-    public static final double DEFAULT_SHOOTING_POWER = 0.5;
+    public static final double DEFAULT_SHOOTING_POWER = 1.0;
     private static final double INTAKE_OFF = 0.0;
 
     public DcMotorEx intakeMotor;

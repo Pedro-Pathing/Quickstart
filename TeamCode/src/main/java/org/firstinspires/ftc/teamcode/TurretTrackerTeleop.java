@@ -142,7 +142,7 @@ public class TurretTrackerTeleop extends OpMode {
         tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
         tracker.setPinpointFallbackEnabled(pinpointLocalizer != null);
         tracker.setTurretLimitDeg(TurretTracker.DEFAULT_TURRET_LIMIT_DEG);
-        tracker.zeroTurretEncoder();
+        // 0° comes from the saved turret zero (TurretZero); Back re-zeros and saves it
         applySelectedHiveTarget();
         tracker.start();
 
@@ -266,10 +266,10 @@ public class TurretTrackerTeleop extends OpMode {
 
     private String getActiveHiveLabel() {
         int pipe = (tracker != null) ? tracker.getPipelineIndex() : (blueAllianceSelected ? Robot.PIPELINE_ID_BLUE : Robot.PIPELINE_ID_RED);
-        if (pipe == Robot.PIPELINE_ID_RED) return "RED Hive 1 (Pipe 0, X<72)";
-        if (pipe == Robot.PIPELINE_ID_RED_2) return "RED Hive 2 (Pipe 4, X>72)";
-        if (pipe == Robot.PIPELINE_ID_BLUE) return "BLUE Hive 1 (Pipe 2, X<72)";
-        if (pipe == Robot.PIPELINE_ID_BLUE_2) return "BLUE Hive 2 (Pipe 3, X>72)";
+        if (pipe == Robot.PIPELINE_ID_RED) return "RED Hive 1 (Pipe 0, Y<72)";
+        if (pipe == Robot.PIPELINE_ID_RED_2) return "RED Hive 2 (Pipe 4, Y>72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE) return "BLUE Hive 1 (Pipe 2, Y<72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE_2) return "BLUE Hive 2 (Pipe 3, Y>72)";
         return (blueAllianceSelected ? "BLUE" : "RED") + " (Pipe " + pipe + ")";
     }
 

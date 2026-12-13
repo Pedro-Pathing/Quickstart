@@ -23,7 +23,7 @@ import java.util.Locale;
  *       2.75:1 gear ratio), unwraps across 0/360°, enforces ±170° soft limits, supports
  *       calibrating zero ({@link #zeroTurretEncoder()}), and actively drives the turret back to
  *       0° straight ahead ({@link #requestReturnToZero()}).</li>
- *   <li><b>Field-half pipeline switching</b>: Uses the robot's field X position across the 144"
+ *   <li><b>Field-half pipeline switching</b>: Uses the robot's field Y position across the 144"
  *       field midline (72" with hysteresis) to automatically switch the Limelight between the
  *       Red-side and Blue-side AprilTag pipelines as the active hive changes during the match.</li>
  * </ul>
@@ -82,8 +82,8 @@ public class TurretTracker {
     public static final double DEFAULT_TURRET_HARD_CUTOFF_DEG = 180.0;
     public static final double DEFAULT_RETURN_TO_ZERO_DEADBAND_DEG = 2.5;
 
-    // Field-half pipeline switching defaults (144x144 FTC field, midline at X = 72 in)
-    public static final double FIELD_MIDLINE_X_IN = Robot.FIELD_MIDLINE_X_IN;
+    // Field-half pipeline switching defaults (144x144 FTC field, midline at Y = 72 in)
+    public static final double FIELD_MIDLINE_Y_IN = Robot.FIELD_MIDLINE_Y_IN;
     public static final double DEFAULT_FIELD_HALF_HYSTERESIS_IN = 3.0;
 
     // Turret PID+kS defaults (aligned 1-to-1 with Turret.java, TurretPIDTuner, and Kushal's TeleOp)
@@ -126,7 +126,7 @@ public class TurretTracker {
     private int blueSidePipelineIndex = Robot.PIPELINE_ID_BLUE;
     private FieldHalf activeFieldHalf = FieldHalf.RED_SIDE;
     private boolean autoFieldHalfSwitchEnabled = false;
-    private double fieldMidlineXIn = FIELD_MIDLINE_X_IN;
+    private double fieldMidlineYIn = FIELD_MIDLINE_Y_IN;
     private double fieldHalfHysteresisIn = DEFAULT_FIELD_HALF_HYSTERESIS_IN;
     private double lastRobotXInches = Double.NaN;
     private double lastRobotYInches = Double.NaN;
@@ -254,11 +254,14 @@ public class TurretTracker {
             this.rawEncoderDeg = deg;
             this.lastEncoderDeg = deg;
             this.unwrappedEncoderDeg = deg;
-            // Reference 0° directly to the turret's initial starting position so ±170° (< 360°)
-            // strictly limits total rotation to at most 1 full circle from start (prevents wire wrap).
-            this.zeroEncoderDeg = deg;
-            this.turretAngleDeg = 0.0;
-            this.prevTurretAngleDeg = 0.0;
+            // Reference 0° to the shared saved zero (straight ahead, see TurretZero). The turret must
+            // start within ±65° of it. Falls back to the starting position if nothing is saved.
+            TurretZero saved = TurretZero.load();
+            this.zeroEncoderDeg = (saved != null)
+                    ? deg - unwrapEncoderDeltaDeg(deg, saved.zeroEncoderDeg)
+                    : deg;
+            this.turretAngleDeg = computeTurretAngleDeg(deg, zeroEncoderDeg, encoderDirection, encoderPerTurret);
+            this.prevTurretAngleDeg = this.turretAngleDeg;
             this.turretVelocityDegPerSec = 0.0;
             this.targetTurretAngleDeg = 0.0;
         }
@@ -288,12 +291,13 @@ public class TurretTracker {
 
     /**
      * Calibrates the MelonBotics absolute encoder so the turret's current physical direction
-     * becomes 0.0° (straight forward).
+     * becomes 0.0° (straight forward), and saves it as the shared zero for every OpMode.
      */
     public void zeroTurretEncoder() {
         if (encoderConnected) {
             updateEncoder();
             zeroEncoderDeg = unwrappedEncoderDeg;
+            TurretZero.saveZero(rawEncoderDeg);
         }
         turretAngleDeg = 0.0;
         targetTurretAngleDeg = 0.0;
@@ -364,7 +368,7 @@ public class TurretTracker {
 
     /**
      * Selects the alliance and immediately switches the Limelight to that alliance's starting
-     * half pipeline (RED on X &lt; 72" -> Pipeline 0; BLUE on X &gt;= 72" -> Pipeline 3).
+     * half pipeline (RED on Y &lt; 72" -> Pipeline 0; BLUE on Y &gt;= 72" -> Pipeline 3).
      */
     public void setAlliance(String alliance) {
         if ("BLUE".equalsIgnoreCase(alliance)) {
@@ -377,10 +381,10 @@ public class TurretTracker {
     }
 
     /**
-     * Switches the active field half (X &lt; 72" vs X &gt;= 72") while keeping the SAME alliance:
+     * Switches the active field half (Y &lt; 72" vs Y &gt;= 72") while keeping the SAME alliance:
      * <ul>
-     *   <li><b>RED</b>: X &lt; 72" -&gt; Pipeline 0, X &gt;= 72" -&gt; Pipeline 4</li>
-     *   <li><b>BLUE</b>: X &lt; 72" -&gt; Pipeline 2, X &gt;= 72" -&gt; Pipeline 3</li>
+     *   <li><b>RED</b>: Y &lt; 72" -&gt; Pipeline 0, Y &gt;= 72" -&gt; Pipeline 4</li>
+     *   <li><b>BLUE</b>: Y &lt; 72" -&gt; Pipeline 2, Y &gt;= 72" -&gt; Pipeline 3</li>
      * </ul>
      */
     public void setFieldHalf(FieldHalf half) {
@@ -421,7 +425,7 @@ public class TurretTracker {
         if (side != null) {
             this.alliance = (side == FieldHalf.BLUE_SIDE) ? "BLUE" : "RED";
         }
-        // Align activeFieldHalf with the pipeline's field side (0/2 = X < 72", 4/3 = X >= 72")
+        // Align activeFieldHalf with the pipeline's field side (0/2 = Y < 72", 4/3 = Y >= 72")
         if (pipelineIndex == Robot.PIPELINE_ID_RED_2 || pipelineIndex == Robot.PIPELINE_ID_BLUE_2) {
             this.activeFieldHalf = FieldHalf.BLUE_SIDE;
         } else {
@@ -481,18 +485,18 @@ public class TurretTracker {
     }
 
     /**
-     * Updates the active field half based on the robot's field X coordinate (0..144 inches,
+     * Updates the active field half based on the robot's field Y coordinate (0..144 inches,
      * midline at 72"). When {@code autoFieldHalfSwitchEnabled} is true and the robot crosses
      * into the other half of the field (past the hysteresis band), the Limelight automatically
      * switches to that side's AprilTag pipeline.
      */
-    public void updateFieldHalfFromRobotX(double robotXInches) {
-        lastRobotXInches = robotXInches;
-        if (!autoFieldHalfSwitchEnabled || Double.isNaN(robotXInches)) {
+    public void updateFieldHalfFromRobotY(double robotYInches) {
+        lastRobotYInches = robotYInches;
+        if (!autoFieldHalfSwitchEnabled || Double.isNaN(robotYInches)) {
             return;
         }
         FieldHalf nextHalf = determineFieldHalf(
-                robotXInches, activeFieldHalf, fieldMidlineXIn, fieldHalfHysteresisIn);
+                robotYInches, activeFieldHalf, fieldMidlineYIn, fieldHalfHysteresisIn);
         if (nextHalf != activeFieldHalf) {
             setFieldHalf(nextHalf);
             resetControllerState();
@@ -562,13 +566,13 @@ public class TurretTracker {
 
     /**
      * Master loop update that also updates automatic field-half pipeline switching from
-     * the robot's field X coordinate (0..144 in).
+     * the robot's field Y coordinate (0..144 in).
      */
     public void update(boolean autoTrackEnabled,
                        boolean autoFlywheelEnabled,
                        double manualPowerOverride,
-                       double robotXInches) {
-        update(autoTrackEnabled, autoFlywheelEnabled, manualPowerOverride, robotXInches, Double.NaN, Double.NaN);
+                       double robotYInches) {
+        update(autoTrackEnabled, autoFlywheelEnabled, manualPowerOverride, Double.NaN, robotYInches, Double.NaN);
     }
 
     /**
@@ -612,8 +616,8 @@ public class TurretTracker {
         double currentAngleForLimit = encoderConnected ? turretAngleDeg : Double.NaN;
 
         // 2. Auto-switch Limelight pipeline based on which half of the field the robot is on
-        if (!Double.isNaN(robotXInches)) {
-            updateFieldHalfFromRobotX(robotXInches);
+        if (!Double.isNaN(robotYInches)) {
+            updateFieldHalfFromRobotY(robotYInches);
         }
 
         // 3. Compute Pinpoint field-to-hive angle, distance, and smoothed chassis rotational velocity
@@ -983,10 +987,10 @@ public class TurretTracker {
     }
 
     /**
-     * Maps {@code (alliance, fieldHalf)} to the exact same-alliance hive pipeline across X = 72":
+     * Maps {@code (alliance, fieldHalf)} to the exact same-alliance hive pipeline across Y = 72":
      * <ul>
-     *   <li>{@code X < 72"} ({@link FieldHalf#RED_SIDE}): RED -&gt; Pipe 0, BLUE -&gt; Pipe 2</li>
-     *   <li>{@code X >= 72"} ({@link FieldHalf#BLUE_SIDE}): RED -&gt; Pipe 4, BLUE -&gt; Pipe 3</li>
+     *   <li>{@code Y < 72"} ({@link FieldHalf#RED_SIDE}): RED -&gt; Pipe 0, BLUE -&gt; Pipe 2</li>
+     *   <li>{@code Y >= 72"} ({@link FieldHalf#BLUE_SIDE}): RED -&gt; Pipe 4, BLUE -&gt; Pipe 3</li>
      * </ul>
      */
     public static int computePipelineForAllianceAndHalf(String alliance, FieldHalf half) {
@@ -1001,18 +1005,18 @@ public class TurretTracker {
      * Determines which half of the 144" field the robot is on, with a hysteresis deadband
      * around the midline (72") to prevent pipeline flickering on the center line.
      */
-    public static FieldHalf determineFieldHalf(double robotXInches,
+    public static FieldHalf determineFieldHalf(double robotYInches,
                                                FieldHalf currentHalf,
-                                               double midlineXInches,
+                                               double midlineYInches,
                                                double hysteresisInches) {
         double safeHyst = Math.max(0.0, hysteresisInches);
         if (currentHalf == FieldHalf.BLUE_SIDE) {
-            return (robotXInches < midlineXInches - safeHyst) ? FieldHalf.RED_SIDE : FieldHalf.BLUE_SIDE;
+            return (robotYInches < midlineYInches - safeHyst) ? FieldHalf.RED_SIDE : FieldHalf.BLUE_SIDE;
         }
         if (currentHalf == FieldHalf.RED_SIDE) {
-            return (robotXInches > midlineXInches + safeHyst) ? FieldHalf.BLUE_SIDE : FieldHalf.RED_SIDE;
+            return (robotYInches > midlineYInches + safeHyst) ? FieldHalf.BLUE_SIDE : FieldHalf.RED_SIDE;
         }
-        return (robotXInches >= midlineXInches) ? FieldHalf.BLUE_SIDE : FieldHalf.RED_SIDE;
+        return (robotYInches >= midlineYInches) ? FieldHalf.BLUE_SIDE : FieldHalf.RED_SIDE;
     }
 
     public static int computeDistanceAdjustedRpm(double distanceIn,
