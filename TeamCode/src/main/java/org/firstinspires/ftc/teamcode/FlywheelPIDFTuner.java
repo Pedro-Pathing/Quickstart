@@ -64,10 +64,10 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class FlywheelPIDFTuner extends LinearOpMode {
 
     // ---- Live-editable in FTC Dashboard ----
-    public static double P = 25;
+    public static double P = 0;
     public static double I = 0.0;
-    public static double D = 1.0;
-    public static double F = 12.22;
+    public static double D = 0;
+    public static double F = 11.22;
     public static double TARGET_RPM = 4500;
     public static double LOW_RPM = 500;
     public static double STEP_PERIOD_SEC = 5.0;   // how long the step test holds each speed

@@ -40,13 +40,13 @@ public class Teleeop extends OpMode {
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     // Not final so FTC Dashboard can change it. The FlowerPath autos read it too.
-    public static double SHOOTER_RPM = 3850;
-    public static double BOOST_PER_SECOND = 250
+    public static double SHOOTER_RPM = 3600;
+    public static double BOOST_PER_SECOND = 435
             ; // RPM added per second of feeding
-    public static double MAX_BOOST = 500;        // most it can add
+    public static double MAX_BOOST = 600;        // most it can add
     static final double SHOOTER_REVERSE_RPM = 500;
     static final double SHOOTER_RPM_TOLERANCE = 150;
-    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(25, 0.0, 1.0, 12.22);
+    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(23.000, 0.000, 0.000, 11.222);
 
     // Intake and transfer
     static final double INTAKE_TICKS_PER_REV = 300;
