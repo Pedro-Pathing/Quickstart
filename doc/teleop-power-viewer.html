@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioBuzz TeleOp power</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #182637; background: #f3f6fa; }
+  body { margin: 0 auto; max-width: 1200px; padding: 1.5rem; }
+  h1, h2, h3 { line-height: 1.2; margin: 0 0 .6rem; }
+  h2 { margin-top: 1.5rem; }
+  h3 { font-size: 1rem; }
+  p { margin: .5rem 0; }
+  header, .chart { background: white; border: 1px solid #dce4ee; border-radius: 10px; padding: 1rem; }
+  .controls, .legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+  .controls { justify-content: space-between; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: .8rem; }
+  .legend, .reading, .note { font-size: .88rem; color: #42536a; }
+  .reading { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+  canvas { display: block; width: 100%; height: 165px; }
+  #overview canvas { height: 205px; }
+  select, input { font: inherit; }
+</style>
+<header>
+  <h1>BioBuzz TeleOp power</h1>
+  <label>Run CSV <input id="file" type="file" accept=".csv,text/csv"></label>
+  <p id="status" role="status">Choose a recording from FIRST/data/power-logs on the Robot Controller.</p>
+</header>
+<main id="report" hidden>
+  <h2>Hub input power</h2>
+  <div id="overview" class="grid"></div>
+  <div class="controls">
+    <h2>Motor timelines</h2>
+    <label>Show
+      <select id="motor-metric">
+        <option value="current">Measured current (A)</option>
+        <option value="estimate">Rough power estimate (W)</option>
+        <option value="command">SDK motor command</option>
+      </select>
+    </label>
+  </div>
+  <p id="motor-note" class="note"></p>
+  <div id="motors" class="grid"></div>
+  <h2>Servo rails and commanded positions</h2>
+  <p class="note">Each rail measures the whole hub’s servo bank. The config lists only the gate on Control and only the flower on Expansion.</p>
+  <div id="servos" class="grid"></div>
+  <h2>Run context</h2>
+  <div id="context" class="grid"></div>
+</main>
+<script>
+  "use strict";
+
+  const colors = ["#1666ba", "#a84a00", "#187350"];
+  const motorHubs = {
+    leftFront: "control", rightFront: "control", leftRear: "control", rightRear: "control",
+    intakeMotor: "expansion", turretMotor: "expansion", shooterMotor: "expansion",
+  };
+  const select = document.querySelector("#motor-metric");
+  const status = document.querySelector("#status");
+  const report = document.querySelector("#report");
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) entry.target.redraw();
+  });
+  let rows = [];
+
+  function parseLog(csv) {
+    const [header, ...lines] = csv.trim().split(/\r?\n/);
+    const columns = header.replace(/^\uFEFF/, "").split(",");
+    if (!["time_s", "total_input_w", "sample_ms"].every(name => columns.includes(name))) {
+      throw new Error("Choose a RobotTeleop power CSV.");
+    }
+    return lines.map(line => line.split(","))
+      .filter(values => values.length === columns.length)
+      .map(values => Object.fromEntries(columns.map((name, i) => [
+        name, values[i].trim() === "" ? NaN : Number(values[i]),
+      ])))
+      .filter(row => Number.isFinite(row.time_s) && row.time_s >= 0)
+      .sort((a, b) => a.time_s - b.time_s);
+  }
+
+  function clearCharts(id) {
+    const section = document.getElementById(id);
+    section.querySelectorAll("canvas").forEach(canvas => observer.unobserve(canvas));
+    section.replaceChildren();
+    return section;
+  }
+
+  function plot(section, title, unit, series, sharedRange) {
+    const card = document.createElement("section");
+    card.className = "chart";
+    const heading = document.createElement("h3");
+    heading.textContent = title + (unit ? " (" + unit + ")" : "");
+    const legend = document.createElement("div");
+    legend.className = "legend";
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", heading.textContent + " over elapsed seconds");
+    const reading = document.createElement("div");
+    reading.className = "reading";
+    const data = series.map(([name, getValue], index) => ({
+      name, color: colors[index], points: rows.map(row => [row.time_s, getValue(row)]),
+    }));
+    const stats = data.map(({points}) => summarize(points));
+    data.forEach(({name, color}, index) => {
+      const item = document.createElement("span");
+      item.style.color = color;
+      const {peak, mean} = stats[index];
+      item.textContent = Number.isFinite(peak)
+        ? name + " · peak " + peak.toFixed(2) + " · avg " + mean.toFixed(2)
+        : name + " · unavailable";
+      legend.append(item);
+    });
+    card.append(heading, legend, canvas, reading);
+    section.append(card);
+
+    const end = Math.max(1, rows[rows.length - 1].time_s);
+    const low = sharedRange ? sharedRange[0] : Math.min(0, ...stats.map(s => s.min || 0));
+    const high = sharedRange ? sharedRange[1] : Math.max(low + .01, ...stats.map(s => s.peak || 0));
+    let cursor = null;
+    const left = 50;
+    const right = 12;
+
+    canvas.redraw = () => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = width * ratio;
+      canvas.height = height * ratio;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(ratio, ratio);
+      const top = 12;
+      const bottom = height - 25;
+      const x = time => left + time * (width - left - right) / end;
+      const y = value => bottom - (value - low) * (bottom - top) / (high - low);
+      ctx.font = "11px system-ui";
+      ctx.fillStyle = "#42536a";
+      ctx.strokeStyle = "#dce4ee";
+      for (let tick = 0; tick <= 4; tick++) {
+        const value = low + (high - low) * tick / 4;
+        const py = y(value);
+        ctx.beginPath();
+        ctx.moveTo(left, py);
+        ctx.lineTo(width - right, py);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(value.toFixed(high - low < 4 ? 2 : 1), left - 6, py + 4);
+        ctx.fillText((end * tick / 4).toFixed(1) + " s", x(end * tick / 4) + right, height - 5);
+      }
+      for (const {color, points} of data) {
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        let previous = null;
+        for (const [time, value] of points) {
+          if (!Number.isFinite(value)) {
+            previous = null;
+            continue;
+          }
+          if (previous === null || time - previous > 1) ctx.moveTo(x(time), y(value));
+          else ctx.lineTo(x(time), y(value));
+          ctx.fillRect(x(time) - 1, y(value) - 1, 2, 2);
+          previous = time;
+        }
+        ctx.stroke();
+      }
+      if (cursor !== null) {
+        ctx.strokeStyle = "#687b93";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x(rows[cursor].time_s), top);
+        ctx.lineTo(x(rows[cursor].time_s), bottom);
+        ctx.stroke();
+      }
+    };
+    canvas.addEventListener("pointermove", event => {
+      const time = end * (event.offsetX - left) / (canvas.clientWidth - left - right);
+      let closest = 0;
+      for (let i = 1; i < rows.length; i++) {
+        if (Math.abs(rows[i].time_s - time) < Math.abs(rows[closest].time_s - time)) closest = i;
+      }
+      if (cursor === closest) return;
+      cursor = closest;
+      const values = data.map(({name, points}) => {
+        const value = points[closest][1];
+        return name + " " + (Number.isFinite(value) ? value.toFixed(2) : "unavailable");
+      });
+      reading.textContent = rows[closest].time_s.toFixed(2) + " s · " + values.join(" · ");
+      canvas.redraw();
+    });
+    canvas.addEventListener("pointerleave", () => {
+      cursor = null;
+      reading.textContent = "";
+      canvas.redraw();
+    });
+    observer.observe(canvas);
+  }
+
+  function summarize(points) {
+    let min = 0, peak = -Infinity, sum = 0, count = 0;
+    for (const [, value] of points) {
+      if (!Number.isFinite(value)) continue;
+      min = Math.min(min, value);
+      peak = Math.max(peak, value);
+      sum += value;
+      count++;
+    }
+    return {min, peak: count ? peak : NaN, mean: count ? sum / count : NaN};
+  }
+
+  const field = (label, key) => [label, row => row[key]];
+
+  function drawMotors() {
+    const section = clearCharts("motors");
+    const mode = select.value;
+    const units = {current: "A", estimate: "W, estimated", command: ""};
+    document.querySelector("#motor-note").textContent = {
+      current: "All seven plots share a scale. Use measured current first to compare motor loads.",
+      estimate: "Approximation = motor amps × hub input volts × absolute SDK command. Velocity-controlled motors can have a different PWM duty cycle, so use this as a rough indicator.",
+      command: "Signed SDK getPower() value. In encoder velocity modes it can represent a normalized speed target.",
+    }[mode];
+    const metrics = {
+      current: (row, name) => row[name + "_a"],
+      estimate: (row, name, hub) =>
+        row[name + "_a"] * row[hub + "_input_v"] * Math.abs(row[name + "_command"]),
+      command: (row, name) => row[name + "_command"],
+    };
+    const motors = Object.entries(motorHubs).map(([name, hub]) =>
+      [name, row => metrics[mode](row, name, hub)]);
+    let min = 0, max = .01;
+    for (const row of rows) {
+      for (const [, value] of motors) {
+        const sample = value(row);
+        if (!Number.isFinite(sample)) continue;
+        min = Math.min(min, sample);
+        max = Math.max(max, sample);
+      }
+    }
+    for (const motor of motors) plot(section, motor[0], units[mode], [motor], [min, max]);
+  }
+
+  function drawRun() {
+    plot(clearCharts("overview"), "Total and by hub", "W", [
+      field("Total", "total_input_w"), field("Control Hub", "control_input_w"),
+      field("Expansion Hub", "expansion_input_w"),
+    ]);
+    drawMotors();
+    const servos = clearCharts("servos");
+    plot(servos, "Servo rail current", "A", [
+      field("Gate hub rail", "control_servo_rail_a"),
+      field("Flower hub rail", "expansion_servo_rail_a"),
+    ]);
+    plot(servos, "Servo rail power at nominal 5 V", "W, estimated", [
+      ["Gate hub rail", row => 5 * row.control_servo_rail_a],
+      ["Flower hub rail", row => 5 * row.expansion_servo_rail_a],
+    ]);
+    plot(servos, "Servo position commands", "0–1", [
+      field("Gate", "gateServo_position"), field("Flower", "flowerServo_position"),
+    ], [0, 1]);
+    const context = clearCharts("context");
+    plot(context, "Hub input voltage", "V", [
+      field("Control Hub", "control_input_v"), field("Expansion Hub", "expansion_input_v"),
+    ]);
+    plot(context, "Flywheel speed", "ticks/s", [
+      field("Target", "shooter_target_ticks_s"), field("Actual", "shooter_actual_ticks_s"),
+    ]);
+    plot(context, "Time spent reading one sample", "ms", [field("Read time", "sample_ms")]);
+  }
+
+  select.addEventListener("change", drawMotors);
+  document.querySelector("#file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const csv = await file.text();
+      if (event.target.files[0] !== file) return;
+      rows = parseLog(csv);
+      if (!rows.length) throw new Error("This recording has no complete samples.");
+      status.textContent = file.name + " · " + rows.length + " samples · " +
+        rows[rows.length - 1].time_s.toFixed(1) + " s";
+      report.hidden = false;
+      drawRun();
+    } catch (error) {
+      if (event.target.files[0] !== file) return;
+      report.hidden = true;
+      status.textContent = error.message;
+    }
+  });
+</script>
+</html>
