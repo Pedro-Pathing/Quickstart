@@ -24,13 +24,14 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 @Config
 @Autonomous(name = "AutoPath3", group = "Autonomous")
 public class REDSHOOT extends LinearOpMode {
 
     // ---- Shooter ----
-    public static double TARGET_RPM = 6000;
+    public static double TARGET_RPM = 4500;
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(12.5, 0.0, 1.0, 12.22);
 
@@ -43,12 +44,19 @@ public class REDSHOOT extends LinearOpMode {
 
     // ---- Shot timing ----
     static final double SPINUP_MS = 5000; // shooter runs alone first
-    static final double FEED_MS = 4000;   // then transfer + shooter together (4 balls)
+    static final double FEED_MS = 10000;  // how long to keep pulsing
+    static final double PUSH_MS = 500;    // each push of transfer + intake
+    static final double MIN_PAUSE_MS = 300;  // shortest gap between pushes
+    static final double MAX_PAUSE_MS = 1000; // push anyway after this long
+    static final double SPEED_TOLERANCE_RPM = 150;
 
     private Follower follower;
     private DcMotorEx shooterMotor, intakeMotor;
     private DcMotor transferMotor;
     private boolean shooting = false;
+    private boolean feathering = false;
+    private boolean pushing = false;
+    private final ElapsedTime pulseTimer = new ElapsedTime();
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -63,18 +71,43 @@ public class REDSHOOT extends LinearOpMode {
         transferMotor.setPower(on ? FEED_DIRECTION * TRANSFER_POWER : 0);
     }
 
-    // Spin up 2 s, then feed for 4 s with the shooter still running
+    // Get up to speed, then pulse the feed for 10 s with the shooter still running
     private Command shoot() {
         return sequential(
                 instant(() -> shooting = true),
                 waitMs(SPINUP_MS),
-                instant(() -> runIntake(true)),
+                instant(() -> {
+                    feathering = true;
+                    pushing = true;
+                    runIntake(true);
+                    pulseTimer.reset();
+                }),
                 waitMs(FEED_MS),
                 instant(() -> {
                     shooting = false;
+                    feathering = false;
+                    pushing = false;
                     runIntake(false);
                 })
         );
+    }
+
+    // Push for 0.5 s, pause until the wheel is back up to speed, repeat
+    private void updateFeather(double measuredRpm) {
+        if (!feathering) return;
+
+        double ms = pulseTimer.milliseconds();
+        boolean atSpeed = measuredRpm >= TARGET_RPM - SPEED_TOLERANCE_RPM;
+
+        if (pushing && ms >= PUSH_MS) {
+            pushing = false;
+            runIntake(false);
+            pulseTimer.reset();
+        } else if (!pushing && ms >= MIN_PAUSE_MS && (atSpeed || ms >= MAX_PAUSE_MS)) {
+            pushing = true;
+            runIntake(true);
+            pulseTimer.reset();
+        }
     }
 
     // Autonomous routine: shoot, then drive the path
@@ -122,11 +155,14 @@ public class REDSHOOT extends LinearOpMode {
             }
             shooterMotor.setVelocity(targetRpm * SHOOTER_TICKS_PER_REV / 60.0);
 
+            double measuredRpm = shooterMotor.getVelocity() * 60.0 / SHOOTER_TICKS_PER_REV;
+            updateFeather(measuredRpm);
+
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
             telemetry.addData("heading", follower.pose().heading());
             telemetry.addData("Target RPM", targetRpm);
-            telemetry.addData("Actual RPM", shooterMotor.getVelocity() * 60.0 / SHOOTER_TICKS_PER_REV);
+            telemetry.addData("Actual RPM", measuredRpm);
 
             if (follower.currentPath() != null) {
                 telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());

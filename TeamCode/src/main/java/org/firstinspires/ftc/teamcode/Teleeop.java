@@ -40,7 +40,7 @@ public class Teleeop extends OpMode {
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     // Not final so FTC Dashboard can change it. The FlowerPath autos read it too.
-    public static double SHOOTER_RPM = 3700;
+    public static double SHOOTER_RPM = 3800;
     public static double BOOST_PER_SECOND = 250
             ; // RPM added per second of feeding
     public static double MAX_BOOST = 500;        // most it can add
@@ -121,9 +121,9 @@ public class Teleeop extends OpMode {
         }
 
         follower.manual(ManualDrive.fieldCentric(
-                gamepad1.left_stick_y,
+                -gamepad1.left_stick_y,
                 -gamepad1.left_stick_x,
-                gamepad1.right_stick_x,
+                -gamepad1.right_stick_x,
                 follower.pose().heading()));
         follower.update();
 
