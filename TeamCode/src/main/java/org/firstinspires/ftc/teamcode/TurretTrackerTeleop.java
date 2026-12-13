@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode;
 
-import com.pedropathing.follower.Follower;
+import com.pedropathing.drivetrain.DrivePowers;
+import com.pedropathing.drivetrain.Drivetrain;
+import com.pedropathing.localization.Localizer;
 import com.pedropathing.math.Pose;
 import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -8,27 +10,39 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+import java.util.Locale;
+
 /**
- * Full-driving Competition TeleOp powered by the AprilTag-relative {@link TurretTracker}
- * with integrated MelonBotics absolute encoder and automatic field-half pipeline switching.
+ * Competition TeleOp powered by Limelight-only {@link TurretTracker} with integrated MelonBotics
+ * absolute encoder and manual driver pipeline switching (Pinpoint bypassed so it cannot stall or
+ * interfere with driving or tracking).
+ *
+ * <p>Limelight Hive Pipelines:
+ * <ul>
+ *   <li><b>RED Alliance</b>: Hive 1 = Pipeline 0, Hive 2 = Pipeline 4</li>
+ *   <li><b>BLUE Alliance</b>: Hive 1 = Pipeline 2, Hive 2 = Pipeline 3</li>
+ * </ul>
+ * Automatic field-half pipeline switching is disabled so the robot only switches pipelines when
+ * the driver presses a button.
  *
  * <p>Gamepad 1 (Driver + Limelight &amp; Turret Controls):
  * <ul>
  *   <li><b>Left Stick / Right Stick X / RT</b>: Mecanum drive (RT = 25% slow mode)</li>
- *   <li><b>A</b>: Toggle Auto Field-Half Pipeline Switching ON / OFF (starts ON; X &lt; 72" = RED, X &gt;= 72" = BLUE)</li>
- *   <li><b>B</b>: Reset turret direction to 0° straight forward via MelonBotics absolute encoder</li>
- *   <li><b>X</b>: Force RED-side AprilTag pipeline (Pipe 2; pauses auto-half switching)</li>
- *   <li><b>Y</b>: Force BLUE-side AprilTag pipeline (Pipe 3; pauses auto-half switching)</li>
- *   <li><b>Left Bumper</b>: Toggle Limelight Auto Turret Tracking ON / OFF (starts ON)</li>
+ *   <li><b>Cross (✕)</b>: RED Hive 1 — Pipeline 0</li>
+ *   <li><b>Square (□)</b>: RED Hive 2 — Pipeline 4</li>
+ *   <li><b>Triangle (△)</b>: BLUE Hive 1 — Pipeline 2</li>
+ *   <li><b>Circle (○)</b>: BLUE Hive 2 — Pipeline 3</li>
+ *   <li><b>D-Pad Down</b>: Reset turret direction to 0° straight forward via MelonBotics encoder</li>
+ *   <li><b>Left Bumper</b>: Toggle Auto Turret Tracking ON / OFF (starts ON)</li>
  *   <li><b>Right Bumper</b>: Toggle Distance-Adjusted Flywheel RPM ON / OFF (starts OFF)</li>
  *   <li><b>D-Pad Left / Right</b>: Live-tune {@code staticOffsetDeg} (-0.5° / +0.5°)</li>
  *   <li><b>Left Stick Button (L3)</b>: Toggle turret tracking direction invert</li>
- *   <li><b>Back</b>: Calibrate current turret position as 0° on the MelonBotics encoder</li>
+ *   <li><b>Back / Share</b>: Calibrate current turret position as 0° on the MelonBotics encoder</li>
  * </ul>
  *
  * <p>Gamepad 2 (Operator):
  * <ul>
- *   <li><b>D-Pad Left / Right</b>: Manual turret CW / CCW override (overrides auto-tracking &amp; return-to-zero)</li>
+ *   <li><b>D-Pad Left / Right</b>: Manual turret override (overrides auto-tracking &amp; return-to-zero)</li>
  *   <li><b>D-Pad Up / Down</b>: Flower arm UP / DOWN</li>
  *   <li><b>A / B</b>: Fixed shooter presets (1450 / 1475 RPM; disables auto-RPM)</li>
  *   <li><b>X</b>: Toggle Distance-Adjusted Flywheel RPM ON / OFF</li>
@@ -53,7 +67,9 @@ public class TurretTrackerTeleop extends OpMode {
     private static final double FLOWER_DOWN_POSITION = 0.58;
 
     private Timer shootIntervalTimer;
-    private Follower follower;
+    private Drivetrain drivetrain;
+    private Localizer pinpointLocalizer;
+    private boolean inheritedAutoPose = false;
     private Robot robot;
     private TurretTracker tracker;
     private Servo flowerServo;
@@ -62,11 +78,16 @@ public class TurretTrackerTeleop extends OpMode {
     private boolean autoTrackEnabled = true;
     private boolean autoFlywheelEnabled = false;
 
+    // Manual alliance & same-color hive pipeline selection (RED: 0/4, BLUE: 2/3)
+    private boolean blueAllianceSelected = false;
+    private boolean secondaryHiveSelected = false;
+
     // Rising-edge button latches
-    private boolean prevGp1A = false;
-    private boolean prevGp1B = false;
-    private boolean prevGp1X = false;
-    private boolean prevGp1Y = false;
+    private boolean prevGp1Cross = false;
+    private boolean prevGp1Square = false;
+    private boolean prevGp1Triangle = false;
+    private boolean prevGp1Circle = false;
+    private boolean prevGp1DpadDown = false;
     private boolean prevGp1Back = false;
     private boolean prevGp1Lb = false;
     private boolean prevGp1Rb = false;
@@ -82,32 +103,48 @@ public class TurretTrackerTeleop extends OpMode {
         telemetry.setMsTransmissionInterval(20);
         shootIntervalTimer = new Timer();
 
-        // Optional alliance preselection during init
-        if (gamepad1.y) {
-            Robot.updateAlliance("BLUE");
-        } else if (gamepad1.x) {
-            Robot.updateAlliance("RED");
+        // Optional pipeline preselection at init press
+        if (gamepad1.triangle) {
+            blueAllianceSelected = true;
+            secondaryHiveSelected = false;
+        } else if (gamepad1.circle) {
+            blueAllianceSelected = true;
+            secondaryHiveSelected = true;
+        } else if (gamepad1.square) {
+            blueAllianceSelected = false;
+            secondaryHiveSelected = true;
+        } else if (gamepad1.cross) {
+            blueAllianceSelected = false;
+            secondaryHiveSelected = false;
+        } else {
+            blueAllianceSelected = "BLUE".equalsIgnoreCase(Robot.currentAlliance);
+            secondaryHiveSelected = false;
         }
 
-        follower = Constants.create(hardwareMap);
-        // Seed field pose from Auto if available; otherwise place at calibrated Red/Blue start pose
-        if (Robot.lastKnownPose != null) {
-            follower.setPose(Robot.lastKnownPose);
-        } else if ("BLUE".equalsIgnoreCase(Robot.currentAlliance)) {
-            follower.setPose(new Pose(88.0, 135.0, Math.toRadians(270.0)));
-        } else {
-            follower.setPose(new Pose(56.0, 8.0, Math.toRadians(90.0)));
+        // Direct mecanum drivetrain so driving always works reliably
+        drivetrain = Constants.createDrivetrain(hardwareMap);
+
+        // Enable Pinpoint so the turret continuously aims at the selected goal's default field coordinates
+        // (wrapped safely so a Pinpoint fault degrades cleanly to Limelight-only without crashing)
+        inheritedAutoPose = (Robot.lastKnownPose != null);
+        try {
+            pinpointLocalizer = Constants.createLocalizer(hardwareMap);
+            seedStartPoseForAlliance();
+        } catch (Exception e) {
+            pinpointLocalizer = null;
         }
 
         robot = new Robot(hardwareMap, telemetry);
         tracker = new TurretTracker(robot);
-        tracker.setAlliance(Robot.currentAlliance);
-        tracker.setAutoFieldHalfSwitchEnabled(true);
+        // Synthesize Pinpoint (always points at default goal coords) + Limelight (locks onto AprilTag):
+        // Auto-switches between same-alliance hive pipelines across X = 72" (RED: 0<->4, BLUE: 2<->3),
+        // while Cross/Square/Triangle/Circle still allow direct manual pipeline selection anytime.
+        tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
+        tracker.setPinpointFallbackEnabled(pinpointLocalizer != null);
+        tracker.setTurretLimitDeg(TurretTracker.DEFAULT_TURRET_LIMIT_DEG);
+        tracker.zeroTurretEncoder();
+        applySelectedHiveTarget();
         tracker.start();
-
-        if (tracker.isEncoderConnected()) {
-            tracker.requestReturnToZero();
-        }
 
         try {
             flowerServo = hardwareMap.get(Servo.class, "flowerServo");
@@ -116,25 +153,31 @@ public class TurretTrackerTeleop extends OpMode {
             flowerServo = null;
         }
 
-        telemetry.addLine("TurretTrackerTeleop Initialized (AprilTag + MelonBotics Encoder + Auto Field-Half)");
-        telemetry.addLine("Turret will center itself during init (GP1 Back re-zeroes at current position)");
-        telemetry.addData("Start Side / Pipe", "%s (Pipe %d) | AutoHalf=ON",
-                tracker.getActiveFieldHalf(), tracker.getPipelineIndex());
-        telemetry.addData("Melon Encoder", tracker.isEncoderConnected() ? "CONNECTED" : "NOT FOUND");
-        telemetry.addLine("GP1 A=AutoHalf | B=ZeroTurret | Back=CalZero | X=RED | Y=BLUE | LB=Track | RB=AutoRPM");
-        telemetry.update();
+        showPipelineTelemetry();
     }
 
     @Override
     public void init_loop() {
-        // Drive the turret to center (250° absolute encoder ref), wherever it started at init
-        if (tracker.isEncoderConnected()) {
-            tracker.update(false, false, 0.0);
-            telemetry.addData("Turret Angle", "%.1f° (%s)",
-                    tracker.getTurretAngleDeg(),
-                    tracker.isReturningToZero() ? "centering" : "centered");
-            telemetry.update();
+        // Allow driver to choose pipeline during INIT before pressing Play
+        boolean changed = handlePipelineAndAllianceButtons(true);
+        if (changed && !inheritedAutoPose) {
+            seedStartPoseForAlliance();
         }
+
+        if (gamepad1.back && !prevGp1Back) {
+            tracker.zeroTurretEncoder();
+        }
+        prevGp1Back = gamepad1.back;
+
+        // Keep Pinpoint + Limelight warm without driving turret motor during INIT
+        Pose initPose = readPinpointPoseSafe();
+        if (initPose != null) {
+            tracker.update(false, false, 0.0, initPose);
+        } else {
+            tracker.update(false, false, 0.0);
+        }
+
+        showPipelineTelemetry();
     }
 
     @Override
@@ -142,33 +185,184 @@ public class TurretTrackerTeleop extends OpMode {
         shootIntervalTimer.reset();
         robot.cargoTracker.resetPowerMonitor();
         tracker.cancelReturnToZero();
-        tracker.resetControllerState();
-        tracker.setAutoFieldHalfSwitchEnabled(true);
+        // Keep the original 0° starting position captured during init() (do not re-zero here)
+        tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
+        tracker.setPinpointFallbackEnabled(pinpointLocalizer != null);
+        applySelectedHiveTarget();
+    }
+
+    private void seedStartPoseForAlliance() {
+        if (pinpointLocalizer == null) {
+            return;
+        }
+        try {
+            if (Robot.lastKnownPose != null) {
+                pinpointLocalizer.setPose(Robot.lastKnownPose);
+            } else if (blueAllianceSelected) {
+                pinpointLocalizer.setPose(new Pose(88.0, 135.0, Math.toRadians(270.0)));
+            } else {
+                pinpointLocalizer.setPose(new Pose(56.0, 8.0, Math.toRadians(90.0)));
+            }
+        } catch (Exception ignored) {
+            pinpointLocalizer = null;
+        }
+    }
+
+    private Pose readPinpointPoseSafe() {
+        if (pinpointLocalizer == null) {
+            return null;
+        }
+        try {
+            pinpointLocalizer.update();
+            Pose p = pinpointLocalizer.pose();
+            if (p != null
+                    && Double.isFinite(p.x())
+                    && Double.isFinite(p.y())
+                    && Double.isFinite(p.heading())) {
+                return p;
+            }
+        } catch (Exception ignored) {
+            pinpointLocalizer = null;
+            if (tracker != null) {
+                tracker.setPinpointFallbackEnabled(false);
+            }
+        }
+        return null;
+    }
+
+    private void applySelectedHiveTarget() {
+        TurretTracker.FieldHalf side;
+        int pipeline;
+        double goalX;
+        double goalY;
+
+        if (blueAllianceSelected) {
+            Robot.updateAlliance("BLUE");
+            side = TurretTracker.FieldHalf.BLUE_SIDE;
+            if (!secondaryHiveSelected) {
+                pipeline = Robot.PIPELINE_ID_BLUE;       // Pipe 2 (Blue Hive 1)
+                goalX = TurretTracker.DEFAULT_BLUE_GOAL_X;
+                goalY = TurretTracker.DEFAULT_BLUE_GOAL_Y;
+            } else {
+                pipeline = Robot.PIPELINE_ID_BLUE_2;     // Pipe 3 (Blue Hive 2)
+                goalX = TurretTracker.DEFAULT_BLUE_GOAL_2_X;
+                goalY = TurretTracker.DEFAULT_BLUE_GOAL_2_Y;
+            }
+        } else {
+            Robot.updateAlliance("RED");
+            side = TurretTracker.FieldHalf.RED_SIDE;
+            if (!secondaryHiveSelected) {
+                pipeline = Robot.PIPELINE_ID_RED;        // Pipe 0 (Red Hive 1)
+                goalX = TurretTracker.DEFAULT_RED_GOAL_X;
+                goalY = TurretTracker.DEFAULT_RED_GOAL_Y;
+            } else {
+                pipeline = Robot.PIPELINE_ID_RED_2;      // Pipe 4 (Red Hive 2)
+                goalX = TurretTracker.DEFAULT_RED_GOAL_2_X;
+                goalY = TurretTracker.DEFAULT_RED_GOAL_2_Y;
+            }
+        }
+        tracker.setHiveTarget(side, pipeline, goalX, goalY);
+    }
+
+    private String getActiveHiveLabel() {
+        int pipe = (tracker != null) ? tracker.getPipelineIndex() : (blueAllianceSelected ? Robot.PIPELINE_ID_BLUE : Robot.PIPELINE_ID_RED);
+        if (pipe == Robot.PIPELINE_ID_RED) return "RED Hive 1 (Pipe 0, X<72)";
+        if (pipe == Robot.PIPELINE_ID_RED_2) return "RED Hive 2 (Pipe 4, X>72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE) return "BLUE Hive 1 (Pipe 2, X<72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE_2) return "BLUE Hive 2 (Pipe 3, X>72)";
+        return (blueAllianceSelected ? "BLUE" : "RED") + " (Pipe " + pipe + ")";
+    }
+
+    /**
+     * Direct 1-button-per-pipeline selection on Gamepad 1 (PlayStation / Xbox face buttons):
+     * <ul>
+     *   <li><b>Cross (✕ / A)</b>: RED Hive 1 — Pipeline 0</li>
+     *   <li><b>Square (□ / X)</b>: RED Hive 2 — Pipeline 4</li>
+     *   <li><b>Triangle (△ / Y)</b>: BLUE Hive 1 — Pipeline 2</li>
+     *   <li><b>Circle (○ / B)</b>: BLUE Hive 2 — Pipeline 3</li>
+     * </ul>
+     *
+     * @return {@code true} if the pipeline changed on this loop.
+     */
+    private boolean handlePipelineAndAllianceButtons(boolean inInit) {
+        boolean changed = false;
+
+        if (gamepad1.cross && !prevGp1Cross) {
+            blueAllianceSelected = false;
+            secondaryHiveSelected = false;
+            applySelectedHiveTarget();
+            changed = true;
+        }
+        prevGp1Cross = gamepad1.cross;
+
+        if (gamepad1.square && !prevGp1Square) {
+            blueAllianceSelected = false;
+            secondaryHiveSelected = true;
+            applySelectedHiveTarget();
+            changed = true;
+        }
+        prevGp1Square = gamepad1.square;
+
+        if (gamepad1.triangle && !prevGp1Triangle) {
+            blueAllianceSelected = true;
+            secondaryHiveSelected = false;
+            applySelectedHiveTarget();
+            changed = true;
+        }
+        prevGp1Triangle = gamepad1.triangle;
+
+        if (gamepad1.circle && !prevGp1Circle) {
+            blueAllianceSelected = true;
+            secondaryHiveSelected = true;
+            applySelectedHiveTarget();
+            changed = true;
+        }
+        prevGp1Circle = gamepad1.circle;
+
+        if (changed && !inInit) {
+            gamepad1.rumble(120);
+        }
+        return changed;
+    }
+
+    private void showPipelineTelemetry() {
+        telemetry.addLine("=== CHANGE PIPELINE (GAMEPAD 1) ===");
+        telemetry.addData("ACTIVE PIPELINE", getActiveHiveLabel());
+        telemetry.addData("Desired AprilTag Detected", tracker != null && tracker.isTargetVisible());
+        telemetry.addData("Turret / Mode", tracker != null
+                ? String.format(Locale.US, "ang=%.1f°/±%.0f° | err=%.1f° | pwr=%.2f | PP=%s | %s",
+                        tracker.getTurretAngleDeg(),
+                        tracker.getTurretLimitDeg(),
+                        tracker.getAimErrorDeg(),
+                        tracker.getCommandedTurretPower(),
+                        pinpointLocalizer != null ? "ON" : "OFF",
+                        tracker.getTrackingStatus())
+                : "INIT");
+        telemetry.addLine("Cross    (X)  = RED  Hive 1 (Pipe 0)");
+        telemetry.addLine("Square   ([]) = RED  Hive 2 (Pipe 4)");
+        telemetry.addLine("Triangle (/\\) = BLUE Hive 1 (Pipe 2)");
+        telemetry.addLine("Circle   (O)  = BLUE Hive 2 (Pipe 3)");
+        /* --- Other telemetry commented out for now ---
+        telemetry.addData("Active Hive", "%s | AutoTrack=%s | AutoRPM=%s",
+                getActiveHiveLabel(),
+                autoTrackEnabled ? "ON" : "OFF",
+                autoFlywheelEnabled ? "ON" : "OFF");
+        tracker.addTelemetry(telemetry);
+        robot.cargoTracker.addTelemetry(telemetry);
+        telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
+                robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
+        if (flowerServo != null) {
+            telemetry.addData("Flower Arm", "%.2f", flowerServo.getPosition());
+        }
+        telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
+        */
+        telemetry.update();
     }
 
     @Override
     public void loop() {
-        // ------------------ FIELD-HALF / PIPELINE CONTROLS (GAMEPAD 1) ------------------
-        if (gamepad1.a && !prevGp1A) {
-            tracker.toggleAutoFieldHalfSwitch();
-        }
-        prevGp1A = gamepad1.a;
-
-        if (gamepad1.x && !prevGp1X) {
-            Robot.updateAlliance("RED");
-            tracker.setAutoFieldHalfSwitchEnabled(false);
-            tracker.setFieldHalf(TurretTracker.FieldHalf.RED_SIDE);
-            tracker.resetControllerState();
-        }
-        prevGp1X = gamepad1.x;
-
-        if (gamepad1.y && !prevGp1Y) {
-            Robot.updateAlliance("BLUE");
-            tracker.setAutoFieldHalfSwitchEnabled(false);
-            tracker.setFieldHalf(TurretTracker.FieldHalf.BLUE_SIDE);
-            tracker.resetControllerState();
-        }
-        prevGp1Y = gamepad1.y;
+        // ------------------ DIRECT PIPELINE BUTTONS (GAMEPAD 1: Cross/Square/Triangle/Circle) ------------------
+        handlePipelineAndAllianceButtons(false);
 
         // ------------------ MELONBOTICS ENCODER ZERO / RETURN-TO-ZERO ------------------
         if (gamepad1.back && !prevGp1Back) {
@@ -176,8 +370,8 @@ public class TurretTrackerTeleop extends OpMode {
         }
         prevGp1Back = gamepad1.back;
 
-        boolean requestZero = (gamepad1.b && !prevGp1B) || (gamepad2.start && !prevGp2Start);
-        prevGp1B = gamepad1.b;
+        boolean requestZero = (gamepad1.dpad_down && !prevGp1DpadDown) || (gamepad2.start && !prevGp2Start);
+        prevGp1DpadDown = gamepad1.dpad_down;
         prevGp2Start = gamepad2.start;
         if (requestZero) {
             tracker.requestReturnToZero();
@@ -222,27 +416,30 @@ public class TurretTrackerTeleop extends OpMode {
         }
         prevGp1L3 = gamepad1.left_stick_button;
 
-        // ------------------ DRIVETRAIN ------------------
+        // ------------------ DRIVETRAIN (DIRECT MECANUM) ------------------
         double xInput = Math.abs(gamepad1.left_stick_x) > DEAD_ZONE ? -gamepad1.left_stick_x : 0;
         double yInput = Math.abs(gamepad1.left_stick_y) > DEAD_ZONE ? -gamepad1.left_stick_y : 0;
         double turnInput = Math.abs(gamepad1.right_stick_x) > DEAD_ZONE ? -gamepad1.right_stick_x : 0;
         double powerScale = gamepad1.right_trigger > 0.5 ? 0.25 : 1.0;
 
-        follower.manual(yInput * powerScale, xInput * powerScale, turnInput * powerScale);
-        follower.update();
+        drivetrain.drive(new DrivePowers(yInput * powerScale, xInput * powerScale, turnInput * powerScale), true);
 
-        Pose currentPose = follower.pose();
-        Robot.lastKnownPose = currentPose;
-
-        // ------------------ LIMELIGHT TURRET TRACKER + MANUAL OVERRIDE ------------------
+        // ------------------ SYNTHESIZED PINPOINT (DEFAULT GOALS) + LIMELIGHT TRACKER ------------------
         double manualTurretPower = 0.0;
         if (gamepad2.dpad_left && !gamepad2.dpad_right) {
-            manualTurretPower = Turret.DEFAULT_TURRET_POWER;   // clockwise
+            manualTurretPower = Turret.DEFAULT_TURRET_POWER;
         } else if (gamepad2.dpad_right && !gamepad2.dpad_left) {
-            manualTurretPower = -Turret.DEFAULT_TURRET_POWER;  // counter-clockwise
+            manualTurretPower = -Turret.DEFAULT_TURRET_POWER;
         }
 
-        tracker.update(autoTrackEnabled, autoFlywheelEnabled, manualTurretPower, currentPose);
+        // Feed driver chassis turn stick for 0ms counter-rotation and pass live Pinpoint pose
+        tracker.setDriverTurnCommand(turnInput * powerScale);
+        Pose currentPose = readPinpointPoseSafe();
+        if (currentPose != null) {
+            tracker.update(autoTrackEnabled, autoFlywheelEnabled, manualTurretPower, currentPose);
+        } else {
+            tracker.update(autoTrackEnabled, autoFlywheelEnabled, manualTurretPower);
+        }
 
         // ------------------ VOLTAGE CARGO TRACKER & POWER DRAIN MONITOR ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
@@ -302,37 +499,30 @@ public class TurretTrackerTeleop extends OpMode {
             robot.intake.stopIntake();
         }
 
-        // ------------------ TELEMETRY ------------------
+        // ------------------ TELEMETRY (PIPELINE & TAG DETECTION ONLY FOR NOW) ------------------
         robot.shooter.shooterLightUpdate();
-        telemetry.addData("Mode", "Side=%s | AutoHalf=%s | AutoTrack=%s | AutoRPM=%s",
-                tracker.getActiveFieldHalf(),
-                tracker.isAutoFieldHalfSwitchEnabled() ? "ON" : "OFF",
-                autoTrackEnabled ? "ON" : "OFF",
-                autoFlywheelEnabled ? "ON" : "OFF");
-        telemetry.addData("Robot Pose", "(%.1f, %.1f) @ %.1f°",
-                currentPose.x(), currentPose.y(), Math.toDegrees(currentPose.heading()));
-        tracker.addTelemetry(telemetry);
-        robot.cargoTracker.addTelemetry(telemetry);
-        telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
-                robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
-        if (flowerServo != null) {
-            telemetry.addData("Flower Arm", "%.2f", flowerServo.getPosition());
-        }
-        telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
-        telemetry.update();
+        showPipelineTelemetry();
     }
 
     @Override
     public void stop() {
-        if (tracker != null) {
-            tracker.stop();
-        }
+        Robot.lastKnownPose = null;
+        try {
+            if (drivetrain != null) {
+                drivetrain.stop();
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (tracker != null) {
+                tracker.stop();
+            }
+        } catch (Exception ignored) {}
         if (robot != null) {
-            robot.shooter.stopShoot();
-            robot.intake.stopIntake();
-            robot.turret.stop();
-            robot.cargoTracker.clear();
-            robot.gate.close();
+            try { robot.shooter.stopShoot(); } catch (Exception ignored) {}
+            try { robot.intake.stopIntake(); } catch (Exception ignored) {}
+            try { robot.turret.stop(); } catch (Exception ignored) {}
+            try { robot.cargoTracker.clear(); } catch (Exception ignored) {}
+            try { robot.gate.close(); } catch (Exception ignored) {}
         }
     }
 }

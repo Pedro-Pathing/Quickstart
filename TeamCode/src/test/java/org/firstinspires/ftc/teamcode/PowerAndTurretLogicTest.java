@@ -80,6 +80,27 @@ public class PowerAndTurretLogicTest {
         assertEquals("shooterMotor", monitor.getTopEnergyComponent().name);
     }
 
+    @Test
+    public void testPowerDrainSeparatesI2cGpioAndServosUsb() {
+        VoltageCargoTracker monitor = new VoltageCargoTracker(null, null, 50L);
+        // Total hub = 4.0 A, motors = 1.0 A -> Aux total = 3.0 A split into I2C = 0.6 A, GPIO = 0.2 A, Servos/USB = 2.2 A
+        List<VoltageCargoTracker.HubReading> hubs = Collections.singletonList(
+                new VoltageCargoTracker.HubReading("Control Hub", 173, 12.2, 4.95, 4.0, 35.0, 0.6, 0.2));
+        Map<String, Double> amps = Collections.singletonMap("turretMotor", 1.0);
+        Map<String, Double> powers = Collections.singletonMap("turretMotor", 0.3);
+
+        monitor.processPowerSample(1000L, hubs, 12.2, amps, powers);
+
+        assertEquals(3.0, monitor.getAuxStats().currentAmps, 1e-6);
+        assertEquals(0.6, monitor.getI2cBusStats().currentAmps, 1e-6);
+        assertTrue(monitor.getI2cBusStats().idleDrainFlag);  // >= 0.5 A high I2C alert
+        assertEquals(0.2, monitor.getGpioBusStats().currentAmps, 1e-6);
+        assertFalse(monitor.getGpioBusStats().idleDrainFlag);
+        assertEquals(2.2, monitor.getServoUsbStats().currentAmps, 1e-6);
+        assertTrue(monitor.getServoUsbStats().idleDrainFlag); // >= 2.0 A high Servo/USB alert
+        assertEquals("Servos/USB (Limelight)", monitor.getTopCurrentComponent().name);
+    }
+
     // ═══════════════════════════════════════════════════════════════
     //  TurretTracker Tests
     // ═══════════════════════════════════════════════════════════════
@@ -149,19 +170,32 @@ public class PowerAndTurretLogicTest {
         assertEquals(TurretTracker.FieldHalf.RED_SIDE,
                 TurretTracker.determineFieldHalf(68.0, TurretTracker.FieldHalf.BLUE_SIDE, 72.0, 3.0));
 
-        // Integration check on TurretTracker instance
+        // Integration check on TurretTracker instance: crossing X = 72" switches to SAME alliance's other hive
+        // RED: X < 72" -> Pipe 0, X > 72" -> Pipe 4
         TurretTracker tracker = new TurretTracker(null, null, null);
         tracker.setAlliance("RED");
         tracker.setAutoFieldHalfSwitchEnabled(true);
-        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex()); // Pipe 0
 
         tracker.updateFieldHalfFromRobotX(90.0);
+        assertEquals("RED", tracker.getAlliance());
         assertEquals(TurretTracker.FieldHalf.BLUE_SIDE, tracker.getActiveFieldHalf());
-        assertEquals(Robot.PIPELINE_ID_BLUE, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED_2, tracker.getPipelineIndex()); // Pipe 4
 
         tracker.updateFieldHalfFromRobotX(50.0);
+        assertEquals("RED", tracker.getAlliance());
         assertEquals(TurretTracker.FieldHalf.RED_SIDE, tracker.getActiveFieldHalf());
-        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex()); // Pipe 0
+
+        // BLUE: X > 72" -> Pipe 3, X < 72" -> Pipe 2
+        tracker.setAlliance("BLUE");
+        assertEquals(Robot.PIPELINE_ID_BLUE_2, tracker.getPipelineIndex()); // Pipe 3
+        tracker.updateFieldHalfFromRobotX(50.0);
+        assertEquals("BLUE", tracker.getAlliance());
+        assertEquals(Robot.PIPELINE_ID_BLUE, tracker.getPipelineIndex()); // Pipe 2
+        tracker.updateFieldHalfFromRobotX(90.0);
+        assertEquals("BLUE", tracker.getAlliance());
+        assertEquals(Robot.PIPELINE_ID_BLUE_2, tracker.getPipelineIndex()); // Pipe 3
     }
 
     @Test
@@ -254,11 +288,11 @@ public class PowerAndTurretLogicTest {
 
     @Test
     public void testAllianceSwitchesPipeline() {
-        // RedHive: p0, tag 4 | BlueHive: p2, tag 3
+        // Red pipelines: 0 and 4 | Blue pipelines: 2 and 3
         assertEquals(2, Robot.PIPELINE_ID_BLUE);
-        assertEquals(3, Robot.BLUE_TARGET_TAG_ID);
+        assertEquals(3, Robot.PIPELINE_ID_BLUE_2);
         assertEquals(0, Robot.PIPELINE_ID_RED);
-        assertEquals(4, Robot.RED_TARGET_TAG_ID);
+        assertEquals(4, Robot.PIPELINE_ID_RED_2);
 
         TurretTracker tracker = new TurretTracker(null, null, null);
         assertNotNull(tracker.getLimelightVision());
@@ -266,15 +300,27 @@ public class PowerAndTurretLogicTest {
 
         tracker.setAlliance("BLUE");
         assertEquals("BLUE", tracker.getAlliance());
+        assertEquals(3, tracker.getPipelineIndex()); // BLUE starts on X >= 72" -> Pipe 3
+        assertEquals(LimelightVision.ANY_TAG_ID, tracker.getLimelightVision().getTargetTagId());
+
+        // Direct select Blue hive 1 (Pipe 2, X < 72")
+        tracker.setHiveTarget(TurretTracker.FieldHalf.BLUE_SIDE, Robot.PIPELINE_ID_BLUE,
+                TurretTracker.DEFAULT_BLUE_GOAL_X, TurretTracker.DEFAULT_BLUE_GOAL_Y);
         assertEquals(2, tracker.getPipelineIndex());
-        assertEquals(3, tracker.getLimelightVision().getTargetTagId());
+        assertEquals(TurretTracker.DEFAULT_BLUE_GOAL_X, tracker.getTargetGoalX(), 1e-6);
 
         tracker.setAlliance("RED");
         assertEquals("RED", tracker.getAlliance());
         assertEquals(0, tracker.getPipelineIndex());
-        assertEquals(4, tracker.getLimelightVision().getTargetTagId());
+        assertEquals(LimelightVision.ANY_TAG_ID, tracker.getLimelightVision().getTargetTagId());
         assertEquals(TurretTracker.DEFAULT_RED_GOAL_X, tracker.getTargetGoalX(), 1e-6);
         assertEquals(TurretTracker.DEFAULT_RED_GOAL_Y, tracker.getTargetGoalY(), 1e-6);
+
+        // Switch to secondary Red hive (Pipe 4)
+        tracker.setHiveTarget(TurretTracker.FieldHalf.RED_SIDE, Robot.PIPELINE_ID_RED_2,
+                TurretTracker.DEFAULT_RED_GOAL_2_X, TurretTracker.DEFAULT_RED_GOAL_2_Y);
+        assertEquals(4, tracker.getPipelineIndex());
+        assertEquals(TurretTracker.DEFAULT_RED_GOAL_2_X, tracker.getTargetGoalX(), 1e-6);
     }
 
     @Test
@@ -318,5 +364,101 @@ public class PowerAndTurretLogicTest {
         assertEquals(1.0, offset, 1e-6);
         double clamped = TurretTracker.updatePinpointOffsetDeg(24.0, 60.0, 0.0, 0.50, 25.0);
         assertEquals(25.0, clamped, 1e-6);
+    }
+
+    @Test
+    public void testAntiJitterVelocityDampingHysteresisAndVisionGrace() {
+        // Hysteresis lock: locks at <= 1.5 deg, stays locked up to 2.5 deg, unlocks above 2.5 deg
+        assertFalse(TurretTracker.updateLockedState(false, 2.0, 1.5, 2.5));
+        assertTrue(TurretTracker.updateLockedState(false, 1.4, 1.5, 2.5));
+        assertTrue(TurretTracker.updateLockedState(true, 2.2, 1.5, 2.5));
+        assertFalse(TurretTracker.updateLockedState(true, 2.6, 1.5, 2.5));
+
+        // Vision-loss grace hold prevents instant Limelight <-> Pinpoint bounce
+        assertTrue(TurretTracker.isWithinVisionGracePeriod(1200L, 1000L, 300L));
+        assertFalse(TurretTracker.isWithinVisionGracePeriod(1350L, 1000L, 300L));
+        assertFalse(TurretTracker.isWithinVisionGracePeriod(1000L, 0L, 300L));
+
+        // Velocity damping + additive kS:
+        // CW error (+10 deg) with kP=0.02, kD=0.0015, kS=0.04:
+        //   undamped: 0.02*10 + 0.04 = 0.24
+        //   damped at -40 deg/s CW: (0.02*10 + 0.0015*(-40)) + 0.04 = 0.14 + 0.04 = 0.18
+        double undamped = TurretTracker.computeTurretPowerWithVelocity(
+                10.0, 0.0, 0.20, 0.05, 0.020, 0.0015, 1.5, 2.5, false, 0.04, 0.55, 5.0, false);
+        double damped = TurretTracker.computeTurretPowerWithVelocity(
+                10.0, -40.0, 0.20, 0.05, 0.020, 0.0015, 1.5, 2.5, false, 0.04, 0.55, 5.0, false);
+        assertEquals(0.24, undamped, 1e-6);
+        assertEquals(0.18, damped, 1e-6);
+
+        // When already locked and within unlockDeadband (2.5 deg), power stays exactly 0.0
+        double heldZero = TurretTracker.computeTurretPowerWithVelocity(
+                2.0, 0.0, 0.0, 0.02, 0.020, 0.0015, 1.5, 2.5, true, 0.04, 0.55, 2.5, false);
+        assertEquals(0.0, heldZero, 1e-6);
+
+        // Soft limit respects invertDirection flag
+        assertEquals(0.0, TurretTracker.applySoftLimit(-0.4, -170.0, 170.0, true), 1e-6);
+        assertEquals(0.4, TurretTracker.applySoftLimit(0.4, -170.0, 170.0, true), 1e-6);
+        assertEquals(0.0, TurretTracker.applySoftLimit(0.4, 170.0, 170.0, true), 1e-6);
+        assertEquals(-0.4, TurretTracker.applySoftLimit(-0.4, 170.0, 170.0, true), 1e-6);
+
+        // Complementary synthesis: shortest-arc angle blending across ±180° wraparound
+        assertEquals(180.0, TurretTracker.blendAnglesDeg(175.0, -175.0, 0.5), 1e-6);
+        assertEquals(18.0, TurretTracker.blendAnglesDeg(20.0, 10.0, 0.8), 1e-6);
+
+        // Equal 50/50 Limelight + Pinpoint average prevents sensors from arguing or jittering on weight shifts
+        assertEquals(0.50, TurretTracker.DEFAULT_VISION_WEIGHT_STEADY, 1e-6);
+        assertEquals(0.50, TurretTracker.DEFAULT_VISION_WEIGHT_MOVING, 1e-6);
+        assertEquals(15.0, TurretTracker.blendAnglesDeg(20.0, 10.0, 0.50), 1e-6);
+
+        // Motion-adaptive vision weight shifts cleanly when steady != moving
+        assertEquals(0.85, TurretTracker.computeAdaptiveVisionWeight(0.0, 0.85, 0.55, 90.0), 1e-6);
+        assertEquals(0.70, TurretTracker.computeAdaptiveVisionWeight(45.0, 0.85, 0.55, 90.0), 1e-6);
+        assertEquals(0.55, TurretTracker.computeAdaptiveVisionWeight(120.0, 0.85, 0.55, 90.0), 1e-6);
+
+        // Steady-state gating prevents camera-lag bias corruption during fast motion
+        assertTrue(TurretTracker.isSteadyForBiasCalibration(5.0, 10.0));
+        assertFalse(TurretTracker.isSteadyForBiasCalibration(40.0, 0.0));
+        assertFalse(TurretTracker.isSteadyForBiasCalibration(0.0, 50.0));
+
+        // Hardware-verified normal motor polarity: +power = CW (right), -power = CCW (left);
+        // Limelight upside-down sign is handled at sensor level (LimelightVision.DEFAULT_INVERT_TX = true).
+        assertFalse(TurretTracker.DEFAULT_INVERT_TURRET_DIRECTION);
+        double turnLeftPower = TurretTracker.computeTurretPowerWithVelocity(
+                -15.0, 0.0, 0.0, 0.1, TurretTracker.DEFAULT_KP, TurretTracker.DEFAULT_KD,
+                TurretTracker.DEFAULT_DEADBAND_DEG, TurretTracker.DEFAULT_UNLOCK_DEADBAND_DEG, false,
+                TurretTracker.DEFAULT_KS, TurretTracker.DEFAULT_MAX_POWER, 10.0,
+                TurretTracker.DEFAULT_INVERT_TURRET_DIRECTION);
+        double turnRightPower = TurretTracker.computeTurretPowerWithVelocity(
+                15.0, 0.0, 0.0, 0.1, TurretTracker.DEFAULT_KP, TurretTracker.DEFAULT_KD,
+                TurretTracker.DEFAULT_DEADBAND_DEG, TurretTracker.DEFAULT_UNLOCK_DEADBAND_DEG, false,
+                TurretTracker.DEFAULT_KS, TurretTracker.DEFAULT_MAX_POWER, 10.0,
+                TurretTracker.DEFAULT_INVERT_TURRET_DIRECTION);
+        assertTrue(turnLeftPower < 0.0);   // -power turns CCW/left
+        assertTrue(turnRightPower > 0.0);  // +power turns CW/right
+
+        // Velocity damping smoothly reduces power to 0 without reverse-kick stalling on ADC noise
+        double dampedToZero = TurretTracker.computeTurretPowerWithVelocity(
+                4.0, -80.0, 0.0, 0.1, 0.020, 0.0012, 1.5, 2.5, false, 0.06, 0.60, 10.0, false);
+        // pTerm=+0.08, dTerm=-0.096 -> clamped cleanly to 0.0 (no reverse stall!)
+        assertEquals(0.0, dampedToZero, 1e-6);
+
+        // Last-frame edge-exit recovery leads toward exit edge and clamps strictly inside ±90°
+        assertEquals(-32.0, TurretTracker.computeLastFrameRecoveryAngleDeg(-20.0, 15.0, 90.0), 1e-6);
+        assertEquals(32.0, TurretTracker.computeLastFrameRecoveryAngleDeg(20.0, -15.0, 90.0), 1e-6);
+        assertEquals(90.0, TurretTracker.computeLastFrameRecoveryAngleDeg(85.0, -15.0, 90.0), 1e-6);
+        assertEquals(15.0, TurretTracker.computeLastFrameRecoveryAngleDeg(15.0, 2.0, 90.0), 1e-6);
+
+        // Driver chassis-turn feedforward counter-rotates immediately at 0ms latency:
+        // Robot turns LEFT (turnInput=+1.0) -> turret turns RIGHT (+power with normal motor polarity)
+        assertEquals(0.30, TurretTracker.computeDriverTurnFeedforwardPower(1.0, 0.30, false), 1e-6);
+        assertEquals(-0.30, TurretTracker.computeDriverTurnFeedforwardPower(-1.0, 0.30, false), 1e-6);
+        assertEquals(0.0, TurretTracker.computeDriverTurnFeedforwardPower(0.02, 0.30, false), 1e-6);
+
+        // Wire-wrap total range capped at 360° (±175° soft = 350°, ±180° hard cutoff = 360° max)
+        assertEquals(175.0, TurretTracker.DEFAULT_TURRET_LIMIT_DEG, 1e-6);
+        assertEquals(180.0, TurretTracker.DEFAULT_TURRET_HARD_CUTOFF_DEG, 1e-6);
+        assertTrue(TurretTracker.DEFAULT_TURRET_LIMIT_DEG * 2.0 < 360.0);
+        assertEquals(360.0, TurretTracker.DEFAULT_TURRET_HARD_CUTOFF_DEG * 2.0, 1e-6);
+        assertTrue(new TurretTracker(null, null, null).isPinpointFallbackEnabled());
     }
 }

@@ -97,15 +97,25 @@ public class VoltageCargoTracker {
         public final double aux5vVoltage;
         public final double totalCurrentAmps;
         public final double temperatureC;
+        public final double i2cCurrentAmps;
+        public final double gpioCurrentAmps;
 
         public HubReading(String name, int moduleAddress, double busVoltage,
                           double aux5vVoltage, double totalCurrentAmps, double temperatureC) {
+            this(name, moduleAddress, busVoltage, aux5vVoltage, totalCurrentAmps, temperatureC, 0.0, 0.0);
+        }
+
+        public HubReading(String name, int moduleAddress, double busVoltage,
+                          double aux5vVoltage, double totalCurrentAmps, double temperatureC,
+                          double i2cCurrentAmps, double gpioCurrentAmps) {
             this.name = name;
             this.moduleAddress = moduleAddress;
             this.busVoltage = busVoltage;
             this.aux5vVoltage = aux5vVoltage;
             this.totalCurrentAmps = totalCurrentAmps;
             this.temperatureC = temperatureC;
+            this.i2cCurrentAmps = Math.max(0.0, i2cCurrentAmps);
+            this.gpioCurrentAmps = Math.max(0.0, gpioCurrentAmps);
         }
     }
 
@@ -152,6 +162,9 @@ public class VoltageCargoTracker {
     private final List<HubReading> lastHubReadings = new ArrayList<>();
     private final Map<String, ComponentStats> motorStats = new LinkedHashMap<>();
     private final ComponentStats auxStats = new ComponentStats("Aux/Servos/USB");
+    private final ComponentStats i2cBusStats = new ComponentStats("I2C (Pinpoint/IMU)");
+    private final ComponentStats gpioBusStats = new ComponentStats("GPIO/Analog (Encoder)");
+    private final ComponentStats servoUsbStats = new ComponentStats("Servos/USB (Limelight)");
 
     private final long powerSampleIntervalMs;
     private long powerStartTimeMs = -1L;
@@ -272,9 +285,13 @@ public class VoltageCargoTracker {
                 double vBus = safePositive(hub.getInputVoltage(VoltageUnit.VOLTS));
                 double vAux = safePositive(hub.getAuxiliaryVoltage(VoltageUnit.VOLTS));
                 double amps = safePositive(hub.getCurrent(CurrentUnit.AMPS));
+                double i2cAmps = 0.0;
+                double gpioAmps = 0.0;
+                try { i2cAmps = safePositive(hub.getI2cBusCurrent(CurrentUnit.AMPS)); } catch (Exception ignored) {}
+                try { gpioAmps = safePositive(hub.getGpioBusCurrent(CurrentUnit.AMPS)); } catch (Exception ignored) {}
                 double tempC = hub.getTemperature(TempUnit.CELSIUS);
                 int addr = hub.getModuleAddress();
-                hubReadings.add(new HubReading(name, addr, vBus, vAux, amps, tempC));
+                hubReadings.add(new HubReading(name, addr, vBus, vAux, amps, tempC, i2cAmps, gpioAmps));
             } catch (Exception ignored) {}
         }
 
@@ -314,6 +331,9 @@ public class VoltageCargoTracker {
             resetComponentStats(stats);
         }
         resetComponentStats(auxStats);
+        resetComponentStats(i2cBusStats);
+        resetComponentStats(gpioBusStats);
+        resetComponentStats(servoUsbStats);
     }
 
     private static void resetComponentStats(ComponentStats stats) {
@@ -347,11 +367,15 @@ public class VoltageCargoTracker {
 
         double minHubVoltage = Double.POSITIVE_INFINITY;
         double sumHubAmps = 0.0;
+        double sumI2cAmps = 0.0;
+        double sumGpioAmps = 0.0;
         for (HubReading reading : lastHubReadings) {
             if (reading.busVoltage > 0.0) {
                 minHubVoltage = Math.min(minHubVoltage, reading.busVoltage);
             }
             sumHubAmps += Math.max(0.0, reading.totalCurrentAmps);
+            sumI2cAmps += Math.max(0.0, reading.i2cCurrentAmps);
+            sumGpioAmps += Math.max(0.0, reading.gpioCurrentAmps);
         }
 
         if (minHubVoltage != Double.POSITIVE_INFINITY) {
@@ -392,22 +416,34 @@ public class VoltageCargoTracker {
 
         double effectiveTotalAmps = (sumHubAmps > 0.0) ? Math.max(sumHubAmps, sumMotorAmps) : sumMotorAmps;
         double auxAmps = computeUnaccountedAmps(sumHubAmps, sumMotorAmps);
+        double servoUsbAmps = Math.max(0.0, auxAmps - sumI2cAmps - sumGpioAmps);
 
         totalHubAmps = effectiveTotalAmps;
         totalWatts = computeWatts(busVoltage, effectiveTotalAmps);
         totalMah += computeDeltaMah(effectiveTotalAmps, dtMs);
 
-        auxStats.commandedPower = 0.0;
-        auxStats.currentAmps = auxAmps;
-        auxStats.watts = computeWatts(busVoltage, auxAmps);
-        auxStats.peakAmps = Math.max(auxStats.peakAmps, auxAmps);
-        auxStats.cumulativeMah += computeDeltaMah(auxAmps, dtMs);
-        auxStats.sharePercent = computeSharePercent(auxAmps, effectiveTotalAmps);
-        auxStats.idleDrainFlag = auxAmps >= AUX_HIGH_DRAIN_AMPS_THRESHOLD;
+        updateNonMotorStats(auxStats, auxAmps, effectiveTotalAmps, dtMs, AUX_HIGH_DRAIN_AMPS_THRESHOLD);
+        updateNonMotorStats(i2cBusStats, sumI2cAmps, effectiveTotalAmps, dtMs, 0.5);
+        updateNonMotorStats(gpioBusStats, sumGpioAmps, effectiveTotalAmps, dtMs, 0.5);
+        updateNonMotorStats(servoUsbStats, servoUsbAmps, effectiveTotalAmps, dtMs, AUX_HIGH_DRAIN_AMPS_THRESHOLD);
 
         for (ComponentStats stats : motorStats.values()) {
             stats.sharePercent = computeSharePercent(stats.currentAmps, effectiveTotalAmps);
         }
+    }
+
+    private void updateNonMotorStats(ComponentStats stats,
+                                     double amps,
+                                     double effectiveTotalAmps,
+                                     long dtMs,
+                                     double highDrainThresholdAmps) {
+        stats.commandedPower = 0.0;
+        stats.currentAmps = amps;
+        stats.watts = computeWatts(busVoltage, amps);
+        stats.peakAmps = Math.max(stats.peakAmps, amps);
+        stats.cumulativeMah += computeDeltaMah(amps, dtMs);
+        stats.sharePercent = computeSharePercent(amps, effectiveTotalAmps);
+        stats.idleDrainFlag = amps >= highDrainThresholdAmps;
     }
 
     // ── Cargo Dip State Machine ───────────────────────────────────
@@ -652,6 +688,9 @@ public class VoltageCargoTracker {
     public synchronized double getTotalWatts() { return totalWatts; }
     public synchronized double getTotalMah() { return totalMah; }
     public synchronized ComponentStats getAuxStats() { return auxStats; }
+    public synchronized ComponentStats getI2cBusStats() { return i2cBusStats; }
+    public synchronized ComponentStats getGpioBusStats() { return gpioBusStats; }
+    public synchronized ComponentStats getServoUsbStats() { return servoUsbStats; }
     public synchronized Map<String, ComponentStats> getMotorStats() { return new LinkedHashMap<>(motorStats); }
     public synchronized List<HubReading> getLastHubReadings() { return new ArrayList<>(lastHubReadings); }
 
@@ -661,7 +700,9 @@ public class VoltageCargoTracker {
     }
 
     public synchronized ComponentStats getTopCurrentComponent() {
-        ComponentStats top = auxStats;
+        ComponentStats top = servoUsbStats;
+        if (i2cBusStats.currentAmps > top.currentAmps) top = i2cBusStats;
+        if (gpioBusStats.currentAmps > top.currentAmps) top = gpioBusStats;
         for (ComponentStats stats : motorStats.values()) {
             if (stats.currentAmps > top.currentAmps) {
                 top = stats;
@@ -671,7 +712,9 @@ public class VoltageCargoTracker {
     }
 
     public synchronized ComponentStats getTopEnergyComponent() {
-        ComponentStats top = auxStats;
+        ComponentStats top = servoUsbStats;
+        if (i2cBusStats.cumulativeMah > top.cumulativeMah) top = i2cBusStats;
+        if (gpioBusStats.cumulativeMah > top.cumulativeMah) top = gpioBusStats;
         for (ComponentStats stats : motorStats.values()) {
             if (stats.cumulativeMah > top.cumulativeMah) {
                 top = stats;
@@ -747,8 +790,9 @@ public class VoltageCargoTracker {
 
         for (HubReading hub : lastHubReadings) {
             telemetry.addData("Hub [" + hub.name + "]", String.format(Locale.US,
-                    "%.2f V | 5V=%.2f V | %.2f A | %.1f°C",
-                    hub.busVoltage, hub.aux5vVoltage, hub.totalCurrentAmps, hub.temperatureC));
+                    "%.2f V | 5V=%.2f V | Tot=%.2f A | I2C=%.2f A | GPIO=%.2f A | %.1f°C",
+                    hub.busVoltage, hub.aux5vVoltage, hub.totalCurrentAmps,
+                    hub.i2cCurrentAmps, hub.gpioCurrentAmps, hub.temperatureC));
         }
 
         for (ComponentStats stats : motorStats.values()) {
@@ -759,10 +803,16 @@ public class VoltageCargoTracker {
                     stats.peakAmps, stats.cumulativeMah, stats.commandedPower, warn));
         }
 
-        String auxWarn = auxStats.idleDrainFlag ? " [HIGH AUX!]" : "";
-        telemetry.addData("  " + auxStats.name, String.format(Locale.US,
+        addNonMotorTelemetryLine(telemetry, i2cBusStats, " [HIGH I2C!]");
+        addNonMotorTelemetryLine(telemetry, gpioBusStats, " [HIGH GPIO!]");
+        addNonMotorTelemetryLine(telemetry, servoUsbStats, " [HIGH SERVO/USB!]");
+    }
+
+    private static void addNonMotorTelemetryLine(Telemetry telemetry, ComponentStats stats, String warnTag) {
+        String warn = stats.idleDrainFlag ? warnTag : "";
+        telemetry.addData("  " + stats.name, String.format(Locale.US,
                 "%.2f A | %.1f W (%.0f%%) | pk %.1fA | %.1fmAh%s",
-                auxStats.currentAmps, auxStats.watts, auxStats.sharePercent,
-                auxStats.peakAmps, auxStats.cumulativeMah, auxWarn));
+                stats.currentAmps, stats.watts, stats.sharePercent,
+                stats.peakAmps, stats.cumulativeMah, warn));
     }
 }

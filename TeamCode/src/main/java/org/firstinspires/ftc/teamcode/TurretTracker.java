@@ -39,6 +39,7 @@ public class TurretTracker {
     public enum TrackingSource {
         LIMELIGHT_AND_PINPOINT,
         LIMELIGHT_ONLY,
+        LAST_SEEN_FRAME,
         PINPOINT_FALLBACK,
         NONE
     }
@@ -50,39 +51,63 @@ public class TurretTracker {
     // Measured Hive field coordinates (inches, 144x144 field; from Kushal's Pinpoint calibration)
     public static final double DEFAULT_RED_GOAL_X = 57.0;
     public static final double DEFAULT_RED_GOAL_Y = 118.0;
+    public static final double DEFAULT_RED_GOAL_2_X = 57.0;
+    public static final double DEFAULT_RED_GOAL_2_Y = 92.0;
     public static final double DEFAULT_BLUE_GOAL_X = 84.0;
     public static final double DEFAULT_BLUE_GOAL_Y = 51.0;
+    public static final double DEFAULT_BLUE_GOAL_2_X = 85.0;
+    public static final double DEFAULT_BLUE_GOAL_2_Y = 87.0;
 
-    // Pinpoint + Limelight fusion defaults
-    public static final double DEFAULT_HEADING_FF = 0.0012;        // power per deg/sec of chassis rotation
-    public static final double DEFAULT_PINPOINT_OFFSET_ALPHA = 0.20;
-    // Limelight frames are stale by the time they are processed. While the chassis rotates faster
-    // than this, aim with Pinpoint (zero latency, corrected by the learned offset) instead of vision,
-    // and don't learn the offset from the stale frames.
-    public static final double DEFAULT_FAST_TURN_DEG_PER_SEC = 40.0;
-    // Low-pass on the chassis angular velocity (1.0 = no filtering)
-    public static final double DEFAULT_HEADING_VEL_FILTER_ALPHA = 0.4;
-    public static final double DEFAULT_MAX_PINPOINT_OFFSET_DEG = 25.0;
+    // Pinpoint + Limelight complementary synthesis & anti-jitter defaults
+    public static final double DEFAULT_HEADING_FF = 0.0008;          // power per deg/sec of chassis rotation
+    public static final double DEFAULT_HEADING_VEL_DEADBAND_DPS = 5.0;
+    public static final double DEFAULT_HEADING_VEL_ALPHA = 0.25;
+    public static final double DEFAULT_TURRET_VEL_ALPHA = 0.25;
+    public static final long DEFAULT_VISION_LOSS_GRACE_MS = 150L;
+    public static final double DEFAULT_PINPOINT_OFFSET_ALPHA = 0.10;
+    public static final double DEFAULT_BIAS_CAL_MAX_CHASSIS_DPS = 15.0;
+    public static final double DEFAULT_BIAS_CAL_MAX_TURRET_DPS = 25.0;
+    // Equal 50/50 average between Limelight optical angle and calibrated Pinpoint angle
+    // so the two sensors never fight each other or jitter on weight transitions.
+    public static final double DEFAULT_VISION_WEIGHT_STEADY = 0.50;
+    public static final double DEFAULT_VISION_WEIGHT_MOVING = 0.50;
+    public static final double DEFAULT_MOTION_BLEND_DPS = 90.0;
 
     // MelonBotics absolute encoder defaults (encoder gear : turret gear = 1 : 2.75)
+    // Strict ±175° soft limit (350° total sweep) + ±180° hard cutoff = never exceeds 360° (1 full circle)
+    // relative to the turret's original initialized starting position.
     public static final double DEFAULT_ENCODER_PER_TURRET = 2.75;
     public static final double DEFAULT_ENCODER_DIRECTION = 1.0;
-    public static final double DEFAULT_TURRET_LIMIT_DEG = 170.0;
-    public static final double DEFAULT_RETURN_TO_ZERO_DEADBAND_DEG = 1.5;
+    public static final double DEFAULT_TURRET_LIMIT_DEG = 175.0;
+    public static final double DEFAULT_TURRET_HARD_CUTOFF_DEG = 180.0;
+    public static final double DEFAULT_RETURN_TO_ZERO_DEADBAND_DEG = 2.5;
 
     // Field-half pipeline switching defaults (144x144 FTC field, midline at X = 72 in)
     public static final double FIELD_MIDLINE_X_IN = Robot.FIELD_MIDLINE_X_IN;
     public static final double DEFAULT_FIELD_HALF_HYSTERESIS_IN = 3.0;
 
-    // Turret PD & shaping defaults
-    public static final double DEFAULT_KP = 0.025;
-    public static final double DEFAULT_KD = 0.004;
-    public static final double DEFAULT_DEADBAND_DEG = 1.0;
-    public static final double DEFAULT_MIN_POWER = 0.08;
-    public static final double DEFAULT_MAX_POWER = 0.55;
-    public static final double DEFAULT_MAX_ACCEL_PER_SEC = 4.0;
-    public static final double DEFAULT_BEARING_FILTER_ALPHA = 0.65;
+    // Turret PID+kS defaults (aligned 1-to-1 with Turret.java, TurretPIDTuner, and Kushal's TeleOp)
+    // Hardware verified: +power = CW (right, decreases turretAngleDeg), -power = CCW (left, increases turretAngleDeg).
+    // Limelight horizontal sign is handled at the sensor level (LimelightVision.DEFAULT_INVERT_TX = true).
+    public static final boolean DEFAULT_INVERT_TURRET_DIRECTION = false;
+    public static final double DEFAULT_KP = 0.016;
+    public static final double DEFAULT_KI = 0.0;
+    public static final double DEFAULT_KD = 0.0020;
+    public static final double DEFAULT_KS = 0.035;
+    public static final double DEFAULT_I_ZONE_DEG = 8.0;
+    public static final double DEFAULT_I_MAX_VELOCITY_DPS = 20.0;
+    public static final double DEFAULT_I_MAX_POWER = 0.08;
+    public static final double DEFAULT_MAX_BRAKE_POWER = 0.0;
+    public static final double DEFAULT_DEADBAND_DEG = 3.0;
+    public static final double DEFAULT_UNLOCK_DEADBAND_DEG = 4.5;
+    public static final double DEFAULT_MIN_POWER = DEFAULT_KS;
+    public static final double DEFAULT_MAX_POWER = 0.60;
+    public static final double DEFAULT_MAX_ACCEL_PER_SEC = 18.0;
+    public static final double DEFAULT_BEARING_FILTER_ALPHA = LimelightVision.DEFAULT_BEARING_FILTER_ALPHA;
     public static final double DEFAULT_STATIC_OFFSET_DEG = 0.0;
+    public static final double DEFAULT_EDGE_EXIT_LEAD_DEG = 12.0;
+    public static final double DEFAULT_EDGE_EXIT_THRESHOLD_DEG = 8.0;
+    public static final double DEFAULT_DRIVER_TURN_FF = 0.30;
 
     // Gentle distance-based flywheel RPM defaults
     public static final int DEFAULT_BASE_RPM = Shooter.TELEOP_RPM;
@@ -99,8 +124,6 @@ public class TurretTracker {
     // Field-half & pipeline configuration
     private int redSidePipelineIndex = Robot.PIPELINE_ID_RED;
     private int blueSidePipelineIndex = Robot.PIPELINE_ID_BLUE;
-    private int redSideTagId = Robot.RED_TARGET_TAG_ID;
-    private int blueSideTagId = Robot.BLUE_TARGET_TAG_ID;
     private FieldHalf activeFieldHalf = FieldHalf.RED_SIDE;
     private boolean autoFieldHalfSwitchEnabled = false;
     private double fieldMidlineXIn = FIELD_MIDLINE_X_IN;
@@ -121,10 +144,17 @@ public class TurretTracker {
     private boolean pinpointFallbackEnabled = true;
     private double kHeadingFF = DEFAULT_HEADING_FF;
     private double pinpointAngleOffsetDeg = 0.0;
+    private boolean hasPinpointBiasLock = false;
     private double pinpointHiveAngleRelRobotDeg = Double.NaN;
     private double pinpointDistanceInches = Double.NaN;
     private double visionPinpointDiffDeg = Double.NaN;
+    private double lastSeenHiveAngleRelRobotDeg = Double.NaN;
+    private double lastSeenTurnErrorDeg = 0.0;
+    private boolean hasLastSeenHiveAngle = false;
     private TrackingSource activeTrackingSource = TrackingSource.NONE;
+    private TrackingSource prevTrackingSource = TrackingSource.NONE;
+    private long lastTagVisibleMs = 0L;
+    private long visionLossGraceMs = DEFAULT_VISION_LOSS_GRACE_MS;
 
     private String alliance = Robot.currentAlliance;
 
@@ -139,18 +169,25 @@ public class TurretTracker {
     private double unwrappedEncoderDeg = 0.0;
     private double zeroEncoderDeg = 0.0;
     private double turretAngleDeg = 0.0;
+    private double prevTurretAngleDeg = 0.0;
+    private double turretVelocityDegPerSec = 0.0;
     private double targetTurretAngleDeg = 0.0;
     private boolean returningToZero = false;
     private double returnToZeroDeadbandDeg = DEFAULT_RETURN_TO_ZERO_DEADBAND_DEG;
 
-    // Live-tunable aiming parameters
+    // Live-tunable aiming parameters (1-to-1 with TurretPIDTuner: kP, kI, kD, kS, maxPower)
     private double kP = DEFAULT_KP;
+    private double kI = DEFAULT_KI;
     private double kD = DEFAULT_KD;
+    private double kS = DEFAULT_KS;
+    private double errorIntegralDegSec = 0.0;
     private double deadbandDeg = DEFAULT_DEADBAND_DEG;
-    private double minPower = DEFAULT_MIN_POWER;
+    private double unlockDeadbandDeg = DEFAULT_UNLOCK_DEADBAND_DEG;
     private double maxPower = DEFAULT_MAX_POWER;
     private double maxAccelPerSec = DEFAULT_MAX_ACCEL_PER_SEC;
-    private boolean invertTurretDirection = false;
+    private boolean invertTurretDirection = DEFAULT_INVERT_TURRET_DIRECTION;
+    private double driverTurnFeedforwardGain = DEFAULT_DRIVER_TURN_FF;
+    private double pendingDriverTurnCommand = 0.0;
 
     // Distance-based flywheel RPM parameters
     private int baseRpm = DEFAULT_BASE_RPM;
@@ -217,11 +254,13 @@ public class TurretTracker {
             this.rawEncoderDeg = deg;
             this.lastEncoderDeg = deg;
             this.unwrappedEncoderDeg = deg;
-            // Reference 0° to the calibrated center encoder angle (Turret.getCenterEncoderDegrees())
-            this.zeroEncoderDeg = deg - unwrapEncoderDeltaDeg(deg, Turret.getCenterEncoderDegrees());
-            this.turretAngleDeg = computeTurretAngleDeg(
-                    unwrappedEncoderDeg, zeroEncoderDeg, encoderDirection, encoderPerTurret);
-            this.targetTurretAngleDeg = this.turretAngleDeg;
+            // Reference 0° directly to the turret's initial starting position so ±170° (< 360°)
+            // strictly limits total rotation to at most 1 full circle from start (prevents wire wrap).
+            this.zeroEncoderDeg = deg;
+            this.turretAngleDeg = 0.0;
+            this.prevTurretAngleDeg = 0.0;
+            this.turretVelocityDegPerSec = 0.0;
+            this.targetTurretAngleDeg = 0.0;
         }
     }
 
@@ -289,7 +328,12 @@ public class TurretTracker {
     }
 
     private void updateEncoder() {
+        updateEncoder(0.02);
+    }
+
+    private void updateEncoder(double dtSec) {
         if (!encoderConnected || turretEncoder == null) {
+            turretVelocityDegPerSec = 0.0;
             return;
         }
         double currentDeg = readRawEncoderDegrees();
@@ -299,6 +343,11 @@ public class TurretTracker {
         rawEncoderDeg = currentDeg;
         turretAngleDeg = computeTurretAngleDeg(
                 unwrappedEncoderDeg, zeroEncoderDeg, encoderDirection, encoderPerTurret);
+        double safeDt = Math.max(0.001, dtSec);
+        double rawVel = (turretAngleDeg - prevTurretAngleDeg) / safeDt;
+        turretVelocityDegPerSec = DEFAULT_TURRET_VEL_ALPHA * rawVel
+                + (1.0 - DEFAULT_TURRET_VEL_ALPHA) * turretVelocityDegPerSec;
+        prevTurretAngleDeg = turretAngleDeg;
     }
 
     private double readRawEncoderDegrees() {
@@ -314,8 +363,8 @@ public class TurretTracker {
     // ── Field-Half & Alliance Pipeline Controls ───────────────────
 
     /**
-     * Selects the alliance / field half and immediately switches the Limelight pipeline
-     * (BLUE -> Pipeline 2 / Tag 3, RED -> Pipeline 0 / Tag 4).
+     * Selects the alliance and immediately switches the Limelight to that alliance's starting
+     * half pipeline (RED on X &lt; 72" -> Pipeline 0; BLUE on X &gt;= 72" -> Pipeline 3).
      */
     public void setAlliance(String alliance) {
         if ("BLUE".equalsIgnoreCase(alliance)) {
@@ -328,20 +377,62 @@ public class TurretTracker {
     }
 
     /**
-     * Switches the active field half and commands the Limelight to that side's AprilTag pipeline
-     * and hive AprilTag ID.
+     * Switches the active field half (X &lt; 72" vs X &gt;= 72") while keeping the SAME alliance:
+     * <ul>
+     *   <li><b>RED</b>: X &lt; 72" -&gt; Pipeline 0, X &gt;= 72" -&gt; Pipeline 4</li>
+     *   <li><b>BLUE</b>: X &lt; 72" -&gt; Pipeline 2, X &gt;= 72" -&gt; Pipeline 3</li>
+     * </ul>
      */
     public void setFieldHalf(FieldHalf half) {
         if (half == null) {
             return;
         }
         this.activeFieldHalf = half;
-        int desiredPipe = (half == FieldHalf.BLUE_SIDE) ? blueSidePipelineIndex : redSidePipelineIndex;
-        int desiredTag = (half == FieldHalf.BLUE_SIDE) ? blueSideTagId : redSideTagId;
-        this.targetGoalX = (half == FieldHalf.BLUE_SIDE) ? blueGoalX : redGoalX;
-        this.targetGoalY = (half == FieldHalf.BLUE_SIDE) ? blueGoalY : redGoalY;
+        boolean isBlue = "BLUE".equalsIgnoreCase(this.alliance);
+        int desiredPipe = computePipelineForAllianceAndHalf(this.alliance, half);
+        if (isBlue) {
+            if (half == FieldHalf.BLUE_SIDE) {
+                this.targetGoalX = DEFAULT_BLUE_GOAL_2_X;
+                this.targetGoalY = DEFAULT_BLUE_GOAL_2_Y;
+            } else {
+                this.targetGoalX = blueGoalX;
+                this.targetGoalY = blueGoalY;
+            }
+        } else {
+            if (half == FieldHalf.BLUE_SIDE) {
+                this.targetGoalX = DEFAULT_RED_GOAL_2_X;
+                this.targetGoalY = DEFAULT_RED_GOAL_2_Y;
+            } else {
+                this.targetGoalX = redGoalX;
+                this.targetGoalY = redGoalY;
+            }
+        }
         this.pinpointAngleOffsetDeg = 0.0;
-        limelightVision.configureTarget(desiredPipe, desiredTag);
+        this.hasPinpointBiasLock = false;
+        limelightVision.configureTarget(desiredPipe, LimelightVision.ANY_TAG_ID);
+    }
+
+    /**
+     * Atomically selects a specific alliance hive: sets alliance and field half corresponding to
+     * {@code pipelineIndex}, switches Limelight, updates Pinpoint target hive coordinates, and
+     * resets controller/offset state.
+     */
+    public void setHiveTarget(FieldHalf side, int pipelineIndex, double goalX, double goalY) {
+        if (side != null) {
+            this.alliance = (side == FieldHalf.BLUE_SIDE) ? "BLUE" : "RED";
+        }
+        // Align activeFieldHalf with the pipeline's field side (0/2 = X < 72", 4/3 = X >= 72")
+        if (pipelineIndex == Robot.PIPELINE_ID_RED_2 || pipelineIndex == Robot.PIPELINE_ID_BLUE_2) {
+            this.activeFieldHalf = FieldHalf.BLUE_SIDE;
+        } else {
+            this.activeFieldHalf = FieldHalf.RED_SIDE;
+        }
+        this.targetGoalX = goalX;
+        this.targetGoalY = goalY;
+        this.pinpointAngleOffsetDeg = 0.0;
+        this.hasPinpointBiasLock = false;
+        limelightVision.configureTarget(pipelineIndex, LimelightVision.ANY_TAG_ID);
+        resetControllerState();
     }
 
     /**
@@ -351,6 +442,7 @@ public class TurretTracker {
         this.targetGoalX = goalX;
         this.targetGoalY = goalY;
         this.pinpointAngleOffsetDeg = 0.0;
+        this.hasPinpointBiasLock = false;
     }
 
     public void setRedGoal(double goalX, double goalY) {
@@ -360,6 +452,7 @@ public class TurretTracker {
             this.targetGoalX = goalX;
             this.targetGoalY = goalY;
             this.pinpointAngleOffsetDeg = 0.0;
+        this.hasPinpointBiasLock = false;
         }
     }
 
@@ -370,6 +463,7 @@ public class TurretTracker {
             this.targetGoalX = goalX;
             this.targetGoalY = goalY;
             this.pinpointAngleOffsetDeg = 0.0;
+        this.hasPinpointBiasLock = false;
         }
     }
 
@@ -383,6 +477,7 @@ public class TurretTracker {
 
     public void resetPinpointOffset() {
         this.pinpointAngleOffsetDeg = 0.0;
+        this.hasPinpointBiasLock = false;
     }
 
     /**
@@ -429,13 +524,30 @@ public class TurretTracker {
         limelightVision.setPipelineIndex(index);
     }
 
+    public void setDriverTurnCommand(double driverTurnCCW) {
+        this.pendingDriverTurnCommand = Math.max(-1.0, Math.min(1.0, driverTurnCCW));
+    }
+
+    public void setDriverTurnFeedforwardGain(double gain) {
+        this.driverTurnFeedforwardGain = Math.max(0.0, Math.min(0.6, gain));
+    }
+
     public void resetControllerState() {
         limelightVision.resetFilter();
         lastControlErrorDeg = 0.0;
+        errorIntegralDegSec = 0.0;
         commandedTurretPower = 0.0;
         lockedOnTarget = false;
         prevRobotHeadingDeg = Double.NaN;
         chassisHeadingVelDegPerSec = 0.0;
+        pendingDriverTurnCommand = 0.0;
+        turretVelocityDegPerSec = 0.0;
+        prevTurretAngleDeg = turretAngleDeg;
+        prevTrackingSource = TrackingSource.NONE;
+        lastTagVisibleMs = 0L;
+        lastSeenHiveAngleRelRobotDeg = Double.NaN;
+        lastSeenTurnErrorDeg = 0.0;
+        hasLastSeenHiveAngle = false;
     }
 
     // ── Master Loop Updates ───────────────────────────────────────
@@ -495,8 +607,8 @@ public class TurretTracker {
         double dtSec = (lastUpdateNs > 0L) ? Math.max(0.001, (nowNs - lastUpdateNs) / 1e9) : 0.02;
         lastUpdateNs = nowNs;
 
-        // 1. Update MelonBotics absolute encoder angle
-        updateEncoder();
+        // 1. Update MelonBotics absolute encoder angle & smoothed velocity
+        updateEncoder(dtSec);
         double currentAngleForLimit = encoderConnected ? turretAngleDeg : Double.NaN;
 
         // 2. Auto-switch Limelight pipeline based on which half of the field the robot is on
@@ -504,7 +616,7 @@ public class TurretTracker {
             updateFieldHalfFromRobotX(robotXInches);
         }
 
-        // 3. Compute Pinpoint field-to-hive angle, distance, and chassis rotational velocity
+        // 3. Compute Pinpoint field-to-hive angle, distance, and smoothed chassis rotational velocity
         boolean hasPinpointPose = !Double.isNaN(robotXInches)
                 && !Double.isNaN(robotYInches)
                 && !Double.isNaN(robotHeadingRad);
@@ -515,8 +627,9 @@ public class TurretTracker {
             lastRobotHeadingDeg = headingDeg;
             if (!Double.isNaN(prevRobotHeadingDeg)) {
                 double dHeadingDeg = LimelightVision.normalizeAngleDeg(headingDeg - prevRobotHeadingDeg);
-                double rawVel = dHeadingDeg / dtSec;
-                chassisHeadingVelDegPerSec += DEFAULT_HEADING_VEL_FILTER_ALPHA * (rawVel - chassisHeadingVelDegPerSec);
+                double rawHeadingVel = dHeadingDeg / dtSec;
+                chassisHeadingVelDegPerSec = DEFAULT_HEADING_VEL_ALPHA * rawHeadingVel
+                        + (1.0 - DEFAULT_HEADING_VEL_ALPHA) * chassisHeadingVelDegPerSec;
             } else {
                 chassisHeadingVelDegPerSec = 0.0;
             }
@@ -534,40 +647,69 @@ public class TurretTracker {
         }
 
         // 4. Read AprilTag-relative pose and robot-relative hive angle from LimelightVision
+        long nowMs = System.currentTimeMillis();
         latestVisionReading = limelightVision.update(currentAngleForLimit);
         boolean targetVisible = latestVisionReading.targetVisible;
         double effectiveDistanceIn = latestVisionReading.distanceInches;
+        boolean holdingDuringVisionGrace = false;
 
         if (targetVisible) {
-            activeTrackingSource = hasPinpointPose
-                    ? TrackingSource.LIMELIGHT_AND_PINPOINT
-                    : TrackingSource.LIMELIGHT_ONLY;
-            aimErrorDeg = latestVisionReading.turretTurnAngleDeg;
-            hiveAngleRelRobotDeg = latestVisionReading.hiveAngleRelRobotDeg;
-            if (encoderConnected && !Double.isNaN(hiveAngleRelRobotDeg)) {
-                targetTurretAngleDeg = Math.max(-turretLimitDeg,
-                        Math.min(turretLimitDeg, hiveAngleRelRobotDeg));
+            lastTagVisibleMs = nowMs;
+            double llHiveRelRobot = latestVisionReading.hiveAngleRelRobotDeg;
+            lastSeenTurnErrorDeg = latestVisionReading.turretTurnAngleDeg;
+            // Remember the AprilTag's angle relative to the robot from this last valid frame
+            if (encoderConnected && !Double.isNaN(llHiveRelRobot)) {
+                lastSeenHiveAngleRelRobotDeg = Math.max(-turretLimitDeg,
+                        Math.min(turretLimitDeg, llHiveRelRobot));
+                hasLastSeenHiveAngle = true;
             }
-            boolean turningFast = hasPinpointPose
-                    && Math.abs(chassisHeadingVelDegPerSec) > DEFAULT_FAST_TURN_DEG_PER_SEC;
-            if (turningFast && encoderConnected && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
-                // Vision is stale while turning fast: aim from Pinpoint + learned offset instead
-                aimErrorDeg = computePinpointTurnErrorDeg(
-                        turretAngleDeg, pinpointHiveAngleRelRobotDeg, pinpointAngleOffsetDeg, turretLimitDeg);
-                visionPinpointDiffDeg = Double.NaN;
-            } else if (hasPinpointPose && !Double.isNaN(hiveAngleRelRobotDeg) && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
-                // Cross-check Limelight against Pinpoint and gently calibrate Pinpoint angular bias
+            if (hasPinpointPose && encoderConnected
+                    && !Double.isNaN(llHiveRelRobot)
+                    && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
+                // True complementary synthesis while tag is visible:
+                // - Limelight calibrates Pinpoint's angular bias when steady
+                // - Motion-adaptive fusion blends Limelight optical angle with zero-latency Pinpoint
+                activeTrackingSource = TrackingSource.LIMELIGHT_AND_PINPOINT;
                 visionPinpointDiffDeg = LimelightVision.normalizeAngleDeg(
-                        hiveAngleRelRobotDeg - pinpointHiveAngleRelRobotDeg);
-                pinpointAngleOffsetDeg = updatePinpointOffsetDeg(
-                        pinpointAngleOffsetDeg, hiveAngleRelRobotDeg, pinpointHiveAngleRelRobotDeg,
-                        DEFAULT_PINPOINT_OFFSET_ALPHA, DEFAULT_MAX_PINPOINT_OFFSET_DEG);
+                        llHiveRelRobot - pinpointHiveAngleRelRobotDeg);
+                if (isSteadyForBiasCalibration(chassisHeadingVelDegPerSec, turretVelocityDegPerSec)) {
+                    if (!hasPinpointBiasLock) {
+                        pinpointAngleOffsetDeg = visionPinpointDiffDeg;
+                        hasPinpointBiasLock = true;
+                    } else {
+                        pinpointAngleOffsetDeg = updatePinpointOffsetDeg(
+                                pinpointAngleOffsetDeg, llHiveRelRobot, pinpointHiveAngleRelRobotDeg,
+                                DEFAULT_PINPOINT_OFFSET_ALPHA, 180.0);
+                    }
+                }
+                if (hasPinpointBiasLock) {
+                    double ppCalibratedHive = LimelightVision.normalizeAngleDeg(
+                            pinpointHiveAngleRelRobotDeg + pinpointAngleOffsetDeg);
+                    double visionWeight = computeAdaptiveVisionWeight(
+                            chassisHeadingVelDegPerSec,
+                            DEFAULT_VISION_WEIGHT_STEADY,
+                            DEFAULT_VISION_WEIGHT_MOVING,
+                            DEFAULT_MOTION_BLEND_DPS);
+                    hiveAngleRelRobotDeg = blendAnglesDeg(llHiveRelRobot, ppCalibratedHive, visionWeight);
+                } else {
+                    hiveAngleRelRobotDeg = llHiveRelRobot;
+                }
+                targetTurretAngleDeg = Math.max(-turretLimitDeg, Math.min(turretLimitDeg, hiveAngleRelRobotDeg));
+                aimErrorDeg = turretAngleDeg - targetTurretAngleDeg;
             } else {
+                activeTrackingSource = TrackingSource.LIMELIGHT_ONLY;
+                aimErrorDeg = latestVisionReading.turretTurnAngleDeg;
+                hiveAngleRelRobotDeg = llHiveRelRobot;
+                if (encoderConnected && !Double.isNaN(hiveAngleRelRobotDeg)) {
+                    targetTurretAngleDeg = Math.max(-turretLimitDeg,
+                            Math.min(turretLimitDeg, hiveAngleRelRobotDeg));
+                }
                 visionPinpointDiffDeg = Double.NaN;
             }
         } else if (pinpointFallbackEnabled && hasPinpointPose && encoderConnected
                 && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
-            // Pinpoint coordinate fallback keeps turret aimed at the hive when AprilTag leaves FOV
+            // Pinpoint continuously keeps the turret aimed at the selected goal's default field coordinates
+            // whenever the AprilTag is not visible (strictly clamped inside ±turretLimitDeg).
             activeTrackingSource = TrackingSource.PINPOINT_FALLBACK;
             double correctedHiveAngle = LimelightVision.normalizeAngleDeg(
                     pinpointHiveAngleRelRobotDeg + pinpointAngleOffsetDeg);
@@ -579,11 +721,36 @@ public class TurretTracker {
             if (!Double.isNaN(pinpointDistanceInches) && pinpointDistanceInches > 1.0) {
                 effectiveDistanceIn = pinpointDistanceInches;
             }
+        } else if (hasLastSeenHiveAngle && encoderConnected && !Double.isNaN(lastSeenHiveAngleRelRobotDeg)) {
+            // Fallback when Pinpoint is unavailable: use the last visible Limelight frame's robot-relative angle
+            activeTrackingSource = TrackingSource.LAST_SEEN_FRAME;
+            double recoveryTarget = computeLastFrameRecoveryAngleDeg(
+                    lastSeenHiveAngleRelRobotDeg, lastSeenTurnErrorDeg, turretLimitDeg);
+            hiveAngleRelRobotDeg = recoveryTarget;
+            targetTurretAngleDeg = recoveryTarget;
+            aimErrorDeg = turretAngleDeg - targetTurretAngleDeg;
+            visionPinpointDiffDeg = Double.NaN;
+        } else if (isWithinVisionGracePeriod(nowMs, lastTagVisibleMs, visionLossGraceMs)) {
+            // Brief tag dropout without encoder: hold steady
+            holdingDuringVisionGrace = true;
+            activeTrackingSource = TrackingSource.LIMELIGHT_ONLY;
+            visionPinpointDiffDeg = Double.NaN;
         } else {
             activeTrackingSource = TrackingSource.NONE;
             hiveAngleRelRobotDeg = Double.NaN;
             visionPinpointDiffDeg = Double.NaN;
             lockedOnTarget = false;
+        }
+
+        // Smoothly reset integral on source switches without braking momentum between Limelight & Last-Seen
+        if (activeTrackingSource != prevTrackingSource) {
+            errorIntegralDegSec = 0.0;
+            lastControlErrorDeg = aimErrorDeg;
+            if (activeTrackingSource == TrackingSource.NONE || activeTrackingSource == TrackingSource.PINPOINT_FALLBACK) {
+                commandedTurretPower = 0.0;
+                lockedOnTarget = false;
+            }
+            prevTrackingSource = activeTrackingSource;
         }
 
         // 5. Compute gentle distance-adjusted flywheel RPM from Limelight 3D distance (or Pinpoint fallback)
@@ -597,13 +764,24 @@ public class TurretTracker {
             shooter.setRPM(computedTargetRpm);
         }
 
-        // 6. Manual override takes top priority (and cancels any return-to-zero)
+        // 6. Strict 360° hard wire-wrap cutoff: if turret angle ever reaches ±180° from the original
+        //    initialized position, cut automatic power to 0.0 immediately so it can NEVER exceed 360°.
+        double hardCutoff = Math.max(turretLimitDeg + 5.0, DEFAULT_TURRET_HARD_CUTOFF_DEG);
+        if (encoderConnected && Math.abs(turretAngleDeg) >= hardCutoff && Math.abs(manualPowerOverride) <= 1e-3) {
+            commandedTurretPower = 0.0;
+            errorIntegralDegSec = 0.0;
+            applyTurretPower(0.0);
+            trackingStatus = String.format(Locale.US, "HARD LIMIT CUTOFF (%.1f°)", turretAngleDeg);
+            return;
+        }
+
+        // 7. Manual override takes top priority (and cancels any return-to-zero)
         if (Math.abs(manualPowerOverride) > 1e-3) {
             returningToZero = false;
             resetControllerState();
             double safeManual = applySoftLimit(
                     Math.max(-1.0, Math.min(1.0, manualPowerOverride)),
-                    currentAngleForLimit, turretLimitDeg);
+                    currentAngleForLimit, turretLimitDeg, invertTurretDirection);
             commandedTurretPower = safeManual;
             applyTurretPower(commandedTurretPower);
             trackingStatus = "MANUAL OVERRIDE";
@@ -625,17 +803,18 @@ public class TurretTracker {
             if (Math.abs(zeroErrorDeg) <= returnToZeroDeadbandDeg) {
                 returningToZero = false;
                 commandedTurretPower = 0.0;
+                errorIntegralDegSec = 0.0;
                 lastControlErrorDeg = 0.0;
                 applyTurretPower(0.0);
                 trackingStatus = "ZEROED (0.0°)";
                 return;
             }
 
-            double rawZeroPower = computeTurretPower(
-                    zeroErrorDeg, lastControlErrorDeg, commandedTurretPower, dtSec,
-                    kP, kD, returnToZeroDeadbandDeg, minPower, maxPower, maxAccelPerSec,
-                    invertTurretDirection);
-            commandedTurretPower = applySoftLimit(rawZeroPower, currentAngleForLimit, turretLimitDeg);
+            double rawZeroPower = computeTurretPowerWithVelocity(
+                    zeroErrorDeg, turretVelocityDegPerSec, 0.0, commandedTurretPower, dtSec,
+                    kP, 0.0, kD, kS, returnToZeroDeadbandDeg, returnToZeroDeadbandDeg, false,
+                    maxPower, maxAccelPerSec, invertTurretDirection);
+            commandedTurretPower = applySoftLimit(rawZeroPower, currentAngleForLimit, turretLimitDeg, invertTurretDirection);
             lastControlErrorDeg = zeroErrorDeg;
             applyTurretPower(commandedTurretPower);
             trackingStatus = String.format(Locale.US, "ZEROING (%.1f° -> 0°)", turretAngleDeg);
@@ -645,6 +824,7 @@ public class TurretTracker {
         // 8. Standby when auto-tracking is disabled
         if (!autoTrackEnabled) {
             commandedTurretPower = 0.0;
+            errorIntegralDegSec = 0.0;
             lastControlErrorDeg = aimErrorDeg;
             applyTurretPower(0.0);
             if (targetVisible) {
@@ -657,9 +837,19 @@ public class TurretTracker {
             return;
         }
 
-        // 9. Neither AprilTag nor Pinpoint fallback available
+        // 9. Brief vision-loss grace hold: stop smoothly rather than snapping immediately to Pinpoint
+        if (holdingDuringVisionGrace) {
+            commandedTurretPower = 0.0;
+            errorIntegralDegSec = 0.0;
+            applyTurretPower(0.0);
+            trackingStatus = "VISION HOLD";
+            return;
+        }
+
+        // 10. Neither AprilTag nor Pinpoint fallback available
         if (activeTrackingSource == TrackingSource.NONE) {
             commandedTurretPower = 0.0;
+            errorIntegralDegSec = 0.0;
             lockedOnTarget = false;
             applyTurretPower(0.0);
             trackingStatus = limelightVision.isConnected()
@@ -668,20 +858,51 @@ public class TurretTracker {
             return;
         }
 
-        // 10. Closed-loop turret tracking (Limelight + Pinpoint heading FF, or Pinpoint fallback)
-        double ffPower = hasPinpointPose
+        // 11. Closed-loop turret tracking with critically damped PID+kS (aligned 1-to-1 with TurretPIDTuner),
+        //     active velocity damping, zero-crossing anti-windup, hysteresis deadband, and deadbanded heading FF
+        lockedOnTarget = updateLockedState(lockedOnTarget, aimErrorDeg, deadbandDeg, unlockDeadbandDeg);
+        boolean crossedZero = (Math.signum(aimErrorDeg) != 0.0)
+                && (Math.signum(lastControlErrorDeg) != 0.0)
+                && (Math.signum(aimErrorDeg) != Math.signum(lastControlErrorDeg));
+        if (crossedZero || lockedOnTarget) {
+            errorIntegralDegSec = 0.0;
+        } else if (kI > 0.0
+                && Math.abs(aimErrorDeg) < DEFAULT_I_ZONE_DEG
+                && (!encoderConnected || Math.abs(turretVelocityDegPerSec) <= DEFAULT_I_MAX_VELOCITY_DPS)) {
+            errorIntegralDegSec += aimErrorDeg * dtSec;
+            double maxInt = DEFAULT_I_MAX_POWER / kI;
+            errorIntegralDegSec = Math.max(-maxInt, Math.min(maxInt, errorIntegralDegSec));
+        } else {
+            errorIntegralDegSec = 0.0;
+        }
+
+        double ffPower = (hasPinpointPose && Math.abs(chassisHeadingVelDegPerSec) >= DEFAULT_HEADING_VEL_DEADBAND_DPS)
                 ? computeHeadingFeedforwardPower(chassisHeadingVelDegPerSec, kHeadingFF, invertTurretDirection)
-                : 0.0;
-        double pdPower = computeTurretPower(
-                aimErrorDeg, lastControlErrorDeg, commandedTurretPower, dtSec,
-                kP, kD, deadbandDeg, minPower, maxPower, maxAccelPerSec, invertTurretDirection);
-        double combinedPower = Math.max(-maxPower, Math.min(maxPower, pdPower + ffPower));
-        commandedTurretPower = applySoftLimit(combinedPower, currentAngleForLimit, turretLimitDeg);
+                : computeDriverTurnFeedforwardPower(pendingDriverTurnCommand, driverTurnFeedforwardGain, invertTurretDirection);
+        pendingDriverTurnCommand = 0.0;
+
+        double combinedPower;
+        if (lockedOnTarget && Math.abs(ffPower) < 1e-4) {
+            combinedPower = 0.0;
+        } else {
+            double pidPower = computeTurretPowerWithVelocity(
+                    aimErrorDeg,
+                    encoderConnected ? turretVelocityDegPerSec : 0.0,
+                    errorIntegralDegSec,
+                    commandedTurretPower,
+                    dtSec,
+                    kP, kI, kD, kS, deadbandDeg, unlockDeadbandDeg, lockedOnTarget,
+                    maxPower, maxAccelPerSec, invertTurretDirection);
+            combinedPower = Math.max(-maxPower, Math.min(maxPower, pidPower + ffPower));
+        }
+
+        commandedTurretPower = applySoftLimit(combinedPower, currentAngleForLimit, turretLimitDeg, invertTurretDirection);
         lastControlErrorDeg = aimErrorDeg;
-        lockedOnTarget = Math.abs(aimErrorDeg) <= deadbandDeg;
 
         applyTurretPower(commandedTurretPower);
-        if (activeTrackingSource == TrackingSource.PINPOINT_FALLBACK) {
+        if (activeTrackingSource == TrackingSource.LAST_SEEN_FRAME) {
+            trackingStatus = lockedOnTarget ? "LAST-FRAME HOLD" : "RETURNING TO LAST TAG";
+        } else if (activeTrackingSource == TrackingSource.PINPOINT_FALLBACK) {
             trackingStatus = lockedOnTarget ? "PINPOINT LOCKED" : "PINPOINT TRACKING";
         } else {
             String suffix = (activeTrackingSource == TrackingSource.LIMELIGHT_AND_PINPOINT) ? " + PP" : "";
@@ -722,6 +943,9 @@ public class TurretTracker {
      */
     public static double unwrapEncoderDeltaDeg(double currentDeg, double lastDeg) {
         double delta = currentDeg - lastDeg;
+        if (!Double.isFinite(delta)) {
+            return 0.0;
+        }
         while (delta > 180.0) delta -= 360.0;
         while (delta < -180.0) delta += 360.0;
         return delta;
@@ -756,6 +980,21 @@ public class TurretTracker {
      */
     public static double computeAimErrorDeg(double bearingDeg, double staticOffsetDeg) {
         return LimelightVision.computeTurretTurnAngleDeg(bearingDeg, staticOffsetDeg);
+    }
+
+    /**
+     * Maps {@code (alliance, fieldHalf)} to the exact same-alliance hive pipeline across X = 72":
+     * <ul>
+     *   <li>{@code X < 72"} ({@link FieldHalf#RED_SIDE}): RED -&gt; Pipe 0, BLUE -&gt; Pipe 2</li>
+     *   <li>{@code X >= 72"} ({@link FieldHalf#BLUE_SIDE}): RED -&gt; Pipe 4, BLUE -&gt; Pipe 3</li>
+     * </ul>
+     */
+    public static int computePipelineForAllianceAndHalf(String alliance, FieldHalf half) {
+        boolean isBlue = "BLUE".equalsIgnoreCase(alliance);
+        if (half == FieldHalf.BLUE_SIDE) {
+            return isBlue ? Robot.PIPELINE_ID_BLUE_2 : Robot.PIPELINE_ID_RED_2;
+        }
+        return isBlue ? Robot.PIPELINE_ID_BLUE : Robot.PIPELINE_ID_RED;
     }
 
     /**
@@ -825,17 +1064,189 @@ public class TurretTracker {
         return rawPower;
     }
 
+    /**
+     * Computes the robot-relative recovery target angle from the last visible Limelight frame.
+     * If the tag exited near a horizontal edge ({@code |lastTurnErrorDeg| >= 8°}), adds a modest
+     * lead in the exit direction so the turret sweeps enough to bring the tag back into view,
+     * strictly clamped within {@code ±turretLimitDeg}.
+     */
+    public static double computeLastFrameRecoveryAngleDeg(double lastHiveAngleRelRobotDeg,
+                                                          double lastTurnErrorDeg,
+                                                          double turretLimitDeg) {
+        double leadDeg = 0.0;
+        if (Math.abs(lastTurnErrorDeg) >= DEFAULT_EDGE_EXIT_THRESHOLD_DEG) {
+            // Positive lastTurnErrorDeg = tag exited RIGHT (CW, negative robot angle)
+            // Negative lastTurnErrorDeg = tag exited LEFT (CCW, positive robot angle)
+            leadDeg = -Math.signum(lastTurnErrorDeg) * DEFAULT_EDGE_EXIT_LEAD_DEG;
+        }
+        double target = lastHiveAngleRelRobotDeg + leadDeg;
+        double limit = Math.abs(turretLimitDeg);
+        return Math.max(-limit, Math.min(limit, target));
+    }
+
+    /**
+     * Hysteresis lock state: enters LOCKED when {@code |errorDeg| <= lockDeadbandDeg}, and remains
+     * LOCKED until {@code |errorDeg| > unlockDeadbandDeg} to prevent chatter around the deadband edge.
+     */
+    public static boolean updateLockedState(boolean wasLocked,
+                                            double errorDeg,
+                                            double lockDeadbandDeg,
+                                            double unlockDeadbandDeg) {
+        double absErr = Math.abs(errorDeg);
+        double safeUnlock = Math.max(lockDeadbandDeg, unlockDeadbandDeg);
+        if (wasLocked) {
+            return absErr <= safeUnlock;
+        }
+        return absErr <= lockDeadbandDeg;
+    }
+
+    /**
+     * Returns {@code true} when a tag was seen recently enough that the tracker should hold steady
+     * rather than immediately switching to Pinpoint fallback.
+     */
+    public static boolean isWithinVisionGracePeriod(long nowMs, long lastSeenMs, long graceMs) {
+        return lastSeenMs > 0L && graceMs > 0L && (nowMs - lastSeenMs) < graceMs;
+    }
+
+    /**
+     * Velocity-damped turret controller (convenience overload with kI = 0).
+     */
+    public static double computeTurretPowerWithVelocity(double errorDeg,
+                                                        double turretVelocityDegPerSec,
+                                                        double prevPower,
+                                                        double dtSec,
+                                                        double kP,
+                                                        double kD,
+                                                        double lockDeadbandDeg,
+                                                        double unlockDeadbandDeg,
+                                                        boolean currentlyLocked,
+                                                        double minPower,
+                                                        double maxPower,
+                                                        double maxAccelPerSec,
+                                                        boolean invertDirection) {
+        return computeTurretPowerWithVelocity(
+                errorDeg, turretVelocityDegPerSec, 0.0, prevPower, dtSec,
+                kP, 0.0, kD, minPower, lockDeadbandDeg, unlockDeadbandDeg,
+                currentlyLocked, maxPower, maxAccelPerSec, invertDirection);
+    }
+
+    /**
+     * Full PID + kS velocity-damped turret controller aligned 1-to-1 with {@link TurretPIDTuner}.
+     *
+     * <p>{@code errorDeg > 0} commands CW ({@code +power}), which decreases {@code turretAngleDeg}
+     * ({@code turretVelocityDegPerSec < 0}). Adding {@code +kD * turretVelocityDegPerSec} therefore
+     * opposes existing turret rotation cleanly without amplifying stepped Limelight noise.
+     */
+    public static double computeTurretPowerWithVelocity(double errorDeg,
+                                                        double turretVelocityDegPerSec,
+                                                        double integralDegSec,
+                                                        double prevPower,
+                                                        double dtSec,
+                                                        double kP,
+                                                        double kI,
+                                                        double kD,
+                                                        double kS,
+                                                        double lockDeadbandDeg,
+                                                        double unlockDeadbandDeg,
+                                                        boolean currentlyLocked,
+                                                        double maxPower,
+                                                        double maxAccelPerSec,
+                                                        boolean invertDirection) {
+        double activeDeadband = currentlyLocked
+                ? Math.max(lockDeadbandDeg, unlockDeadbandDeg)
+                : lockDeadbandDeg;
+        if (Math.abs(errorDeg) <= activeDeadband) {
+            return 0.0;
+        }
+
+        double safeDt = Math.max(0.001, dtSec);
+        double pTerm = kP * errorDeg;
+        double iTerm = kI * integralDegSec;
+        double dTerm = kD * turretVelocityDegPerSec;
+        double rawPower = pTerm + iTerm + dTerm;
+
+        // Prevent analog velocity noise from reversing motor direction and stalling/budging the turret;
+        // let REV BRAKE mode decelerate smoothly as dTerm brings rawPower down to 0.0.
+        if (Math.signum(rawPower) != Math.signum(errorDeg)) {
+            rawPower = 0.0;
+        } else if (Math.abs(rawPower) > 1e-4 && kS > 0.0) {
+            // Additive static friction feedforward only when driving toward target
+            rawPower += Math.signum(rawPower) * kS;
+        }
+
+        if (invertDirection) {
+            rawPower = -rawPower;
+        }
+
+        rawPower = Math.max(-maxPower, Math.min(maxPower, rawPower));
+
+        double maxDelta = Math.max(0.01, maxAccelPerSec * safeDt);
+        double delta = rawPower - prevPower;
+        if (Math.abs(delta) > maxDelta) {
+            rawPower = prevPower + Math.signum(delta) * maxDelta;
+        }
+
+        return rawPower;
+    }
+
     public static double applySoftLimit(double power, double currentTurretDeg, double turretLimitDeg) {
+        return applySoftLimit(power, currentTurretDeg, turretLimitDeg, false);
+    }
+
+    /**
+     * Blocks motor power that would drive the turret further outside {@code ±turretLimitDeg},
+     * accounting for {@code invertDirection} so soft limits remain safe even if motor polarity is flipped.
+     */
+    public static double applySoftLimit(double power,
+                                        double currentTurretDeg,
+                                        double turretLimitDeg,
+                                        boolean invertDirection) {
         if (Double.isNaN(currentTurretDeg) || Double.isInfinite(turretLimitDeg) || turretLimitDeg <= 0.0) {
             return power;
         }
-        if (currentTurretDeg <= -turretLimitDeg && power > 0.0) {
+        // Standard polarity: +power drives CW (decreases turretAngleDeg), -power drives CCW (increases turretAngleDeg)
+        double cwPower = invertDirection ? -power : power;
+        if (currentTurretDeg <= -turretLimitDeg && cwPower > 0.0) {
             return 0.0;
         }
-        if (currentTurretDeg >= turretLimitDeg && power < 0.0) {
+        if (currentTurretDeg >= turretLimitDeg && cwPower < 0.0) {
             return 0.0;
         }
         return power;
+    }
+
+    /**
+     * Returns {@code true} when chassis and turret motion are slow enough that Limelight camera
+     * latency (~30 ms) will not corrupt Pinpoint angular bias calibration.
+     */
+    public static boolean isSteadyForBiasCalibration(double chassisHeadingVelDegPerSec,
+                                                     double turretVelocityDegPerSec) {
+        return Math.abs(chassisHeadingVelDegPerSec) <= DEFAULT_BIAS_CAL_MAX_CHASSIS_DPS
+                && Math.abs(turretVelocityDegPerSec) <= DEFAULT_BIAS_CAL_MAX_TURRET_DPS;
+    }
+
+    /**
+     * Computes motion-adaptive Limelight weight for complementary synthesis with Pinpoint.
+     * Favors optical Limelight when steady and increases zero-latency Pinpoint weight during fast spins.
+     */
+    public static double computeAdaptiveVisionWeight(double chassisHeadingVelDegPerSec,
+                                                     double steadyWeight,
+                                                     double movingWeight,
+                                                     double fullMotionDps) {
+        double speed = Math.abs(chassisHeadingVelDegPerSec);
+        double denom = Math.max(1.0, fullMotionDps);
+        double frac = Math.min(1.0, speed / denom);
+        return steadyWeight + frac * (movingWeight - steadyWeight);
+    }
+
+    /**
+     * Shortest-arc angular blend in degrees: {@code visionWeight * angleA + (1 - visionWeight) * angleB},
+     * correctly handling wraparound across ±180°.
+     */
+    public static double blendAnglesDeg(double angleADeg, double angleBDeg, double weightA) {
+        double w = Math.max(0.0, Math.min(1.0, weightA));
+        double shortestDiff = LimelightVision.normalizeAngleDeg(angleADeg - angleBDeg);
+        return LimelightVision.normalizeAngleDeg(angleBDeg + w * shortestDiff);
     }
 
     /**
@@ -881,6 +1292,22 @@ public class TurretTracker {
     }
 
     /**
+     * Computes zero-latency turret counter-rotation feedforward from the driver's chassis turn stick
+     * ({@code driverTurnCCW > 0} = robot spinning LEFT/CCW -> turret counter-rotates RIGHT/CW).
+     */
+    public static double computeDriverTurnFeedforwardPower(double driverTurnCCW,
+                                                           double kTurnFF,
+                                                           boolean invertDirection) {
+        if (!Double.isFinite(driverTurnCCW) || Math.abs(driverTurnCCW) < 0.05 || kTurnFF <= 0.0) {
+            return 0.0;
+        }
+        // Standard polarity: +power is CW; inverted polarity (hardware verified): -power is CW
+        double cwPower = kTurnFF * driverTurnCCW;
+        double motorPower = invertDirection ? -cwPower : cwPower;
+        return Math.max(-0.35, Math.min(0.35, motorPower));
+    }
+
+    /**
      * Computes rotational feedforward power to counter-rotate the turret as the robot chassis spins.
      * Positive chassis heading velocity (CCW) requires positive turret power (CW) to stay on target.
      */
@@ -910,8 +1337,11 @@ public class TurretTracker {
             return currentOffsetDeg;
         }
         double diff = LimelightVision.normalizeAngleDeg(limelightHiveAngleRelRobotDeg - pinpointHiveAngleRelRobotDeg);
-        double blended = alpha * diff + (1.0 - alpha) * currentOffsetDeg;
+        double blended = blendAnglesDeg(diff, currentOffsetDeg, alpha);
         double limit = Math.abs(maxOffsetDeg);
+        if (limit >= 180.0) {
+            return blended;
+        }
         return Math.max(-limit, Math.min(limit, blended));
     }
 
@@ -920,6 +1350,26 @@ public class TurretTracker {
     public double getStaticOffsetDeg() { return limelightVision.getStaticOffsetDeg(); }
     public void setStaticOffsetDeg(double deg) { limelightVision.setStaticOffsetDeg(deg); }
     public void adjustStaticOffsetDeg(double deltaDeg) { limelightVision.adjustStaticOffsetDeg(deltaDeg); }
+
+    /**
+     * Applies PID + kS + maxPower gains directly from {@link TurretPIDTuner}.
+     */
+    public void setPidGains(double kP, double kI, double kD, double kS, double maxPower) {
+        this.kP = Math.max(0.0, kP);
+        this.kI = Math.max(0.0, kI);
+        this.kD = Math.max(0.0, kD);
+        this.kS = Math.max(0.0, kS);
+        this.maxPower = Math.max(0.05, Math.min(1.0, maxPower));
+        this.errorIntegralDegSec = 0.0;
+    }
+
+    public double getKP() { return kP; }
+    public double getKI() { return kI; }
+    public double getKD() { return kD; }
+    public double getKS() { return kS; }
+    public double getMaxPower() { return maxPower; }
+    public double getTurretVelocityDegPerSec() { return turretVelocityDegPerSec; }
+    public double getChassisHeadingVelDegPerSec() { return chassisHeadingVelDegPerSec; }
 
     public boolean isInvertTurretDirection() { return invertTurretDirection; }
     public void setInvertTurretDirection(boolean invert) { this.invertTurretDirection = invert; }

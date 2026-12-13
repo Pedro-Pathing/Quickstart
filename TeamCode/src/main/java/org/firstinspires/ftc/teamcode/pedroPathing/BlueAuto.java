@@ -17,20 +17,24 @@ import org.firstinspires.ftc.teamcode.TurretTracker;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
- * Blue Competition Autonomous (144x144 field, bottom-left = (0,0), midline X = 72" — exact 180° mirror of Red):
+ * Blue Competition Autonomous (exact 180° field mirror of {@link RedAuto}, 30s generous timing
+ * budget, 144x144 field, midline X = 72"):
  * <ol>
- *   <li>Starts on the Blue half (X &gt;= 72) at (88, 135, 270°), tracks the Blue-side AprilTag
- *       (Pipeline 3), and shoots the 4 preloaded pollen into the Blue Hive.</li>
- *   <li>Turns left (0°) and sweeps into the robot's left corner (106, 132) -&gt; (132, 132)
- *       with the intake running to collect the 4 wall pollen.</li>
- *   <li>Repositions to (102, 124, 270°) facing back at the Blue Hive and checks whether the hive
- *       is still up via {@link HiveStatusChecker}:
+ *   <li>Starts at {@code (144, 60, 180°)} on the X &gt;= 72" half (Blue Pipeline 3) and shoots
+ *       all preloaded pollen into the Blue Hive.</li>
+ *   <li>Steps slightly forward and turns left 90° to {@code (132, 60, 270°)}, drives straight to
+ *       the bottom-right corner {@code (132, 16, 270°)}, and sweeps along the wall to
+ *       {@code (108, 12, 180°)} with the intake running continuously the entire time, then shuts
+ *       intake off.</li>
+ *   <li>Returns to {@code (132, 60, 180°)} (starting position + 12" into field) and checks via
+ *       {@link HiveStatusChecker} whether the turret can still see the Blue Hive AprilTags:
  *       <ul>
- *         <li><b>Hive UP (AprilTag still tracked):</b> Stays on the Blue half and shoots the
- *             new 4 pollen into the Blue Hive.</li>
- *         <li><b>Hive DOWN (AprilTag not detected):</b> Crosses the midline (X &lt; 72") to
- *             (52, 120, 270°). Crossing X = 72" automatically switches Limelight to the Red-side
- *             AprilTag pipeline (Pipeline 2), and shoots into the Red Hive.</li>
+ *         <li><b>AprilTags visible (Hive UP):</b> Stays at {@code (132, 60, 180°)} and shoots the
+ *             corner pollen into the same Blue Hive (Pipeline 3).</li>
+ *         <li><b>AprilTags NOT visible (Hive TIPPED):</b> Drives through the middle of the field
+ *             {@code (72, 60, 270°)} while rotating 180° to {@code (12, 60, 0°)}. Crossing below
+ *             {@code X = 72"} automatically switches Limelight to Blue Pipeline 2, then shoots the
+ *             corner pollen into the far Blue Hive.</li>
  *       </ul>
  *   </li>
  * </ol>
@@ -41,36 +45,41 @@ public class BlueAuto extends OpMode {
     private static final PoseFactory PF = PoseFactory.degrees();
     private static final String ALLIANCE = "BLUE";
 
+    // Generous 30-second autonomous timing constants
     private static final int SHOOT_RPM = 1475;
     private static final double RPM_READY_TOLERANCE = 75.0;
-    private static final double AIM_TIMEOUT_MS = 1600.0;
-    private static final double SPINUP_TIMEOUT_MS = 2800.0;
-    private static final double FEED_TIME_MS = 2600.0;
-    private static final double INTAKE_SETTLE_MS = 450.0;
-    private static final double PATH_TIMEOUT_MS = 5000.0;
+    private static final double AIM_TIMEOUT_MS = 2200.0;
+    private static final double SPINUP_TIMEOUT_MS = 3200.0;
+    private static final double FEED_TIME_MS = 3200.0;
+    private static final double INTAKE_SETTLE_MS = 700.0;
+    private static final double HIVE_CHECK_WINDOW_MS = 1000.0;
+    private static final int HIVE_CHECK_MIN_FRAMES = 3;
+    private static final double PATH_TIMEOUT_MS = 6000.0;
 
     private static final double FLOWER_UP_POSITION = 0.1;
 
-    // Field poses (inches, degrees; bottom-left = (0,0), midline X = 72" — 180° mirror of RedAuto)
-    private final Pose startPose          = PF.of(88, 135, 270); // Blue half, facing Blue Hive
-    private final Pose alignIntakePose    = PF.of(106, 132, 0);  // Cleared off top wall, facing left corner
-    private final Pose endIntakePose      = PF.of(132, 132, 0);  // Sweep left-corner pollen
-    private final Pose lookAtOwnHivePose  = PF.of(102, 124, 270);// Look back at Blue Hive to check if it tipped
-    private final Pose transitMidPose     = PF.of(80, 124, 180); // Pull out along open top lane toward midline
-    private final Pose otherHalfShootPose = PF.of(52, 120, 270); // Red half (X < 72), facing Red Hive
+    // Field poses (inches, degrees; exact 180° mirror of RedAuto across (72, 72))
+    private final Pose startPose          = PF.of(144, 60, 180); // Starting position facing Blue Hive (Pipe 3)
+    private final Pose forwardTurnPose    = PF.of(132, 60, 270); // Slightly forward + turn left 90°
+    private final Pose cornerEntryPose    = PF.of(132, 16, 270); // Straight down to the corner
+    private final Pose wallIntakeEndPose  = PF.of(108, 12, 180); // Sweep along the wall intaking corner pollen
+    private final Pose checkHivePose      = PF.of(132, 60, 180); // Start + 12" facing Blue Hive to check if tipped
+    private final Pose middleTurnPose     = PF.of(72, 60, 270);  // Cross middle of map mid-180° (auto-switches to Pipe 2)
+    private final Pose otherSideShootPose = PF.of(12, 60, 0);    // Opposite side facing 0° toward far Blue Hive (Pipe 2)
 
     private enum State {
         SPINUP_PRELOAD,
         SHOOT_PRELOAD,
-        ALIGN_FOR_POLLEN,
-        INTAKE_CORNER_POLLEN,
+        STEP_FORWARD_AND_TURN,
+        DRIVE_STRAIGHT_TO_CORNER,
+        SWEEP_WALL_INTAKE,
         INTAKE_SETTLE,
-        LOOK_AT_OWN_HIVE,
+        RETURN_TO_CHECK_HIVE,
         CHECK_HIVE_STATUS,
         SPINUP_SAME_HIVE,
         SHOOT_SAME_HIVE,
-        DRIVE_TO_MIDLINE,
-        DRIVE_OTHER_HALF,
+        CROSS_MIDDLE_HALF,
+        FINISH_180_TO_OTHER_SIDE,
         SPINUP_OTHER_HIVE,
         SHOOT_OTHER_HIVE,
         DONE
@@ -84,21 +93,23 @@ public class BlueAuto extends OpMode {
     private Timer stateTimer;
     private State state = State.SPINUP_PRELOAD;
 
-    private Path alignPath()     { return line(startPose, alignIntakePose).linear(startPose, alignIntakePose); }
-    private Path intakePath()    { return line(alignIntakePose, endIntakePose).linear(alignIntakePose, endIntakePose); }
-    private Path lookOwnPath()   { return line(endIntakePose, lookAtOwnHivePose).linear(endIntakePose, lookAtOwnHivePose); }
-    private Path transitPath()   { return line(lookAtOwnHivePose, transitMidPose).linear(lookAtOwnHivePose, transitMidPose); }
-    private Path otherHalfPath() { return line(transitMidPose, otherHalfShootPose).linear(transitMidPose, otherHalfShootPose); }
+    private Path stepForwardTurnPath()   { return line(startPose, forwardTurnPose).linear(startPose, forwardTurnPose); }
+    private Path driveToCornerPath()     { return line(forwardTurnPose, cornerEntryPose).linear(forwardTurnPose, cornerEntryPose); }
+    private Path wallSweepPath()         { return line(cornerEntryPose, wallIntakeEndPose).linear(cornerEntryPose, wallIntakeEndPose); }
+    private Path returnToCheckPath()     { return line(wallIntakeEndPose, checkHivePose).linear(wallIntakeEndPose, checkHivePose); }
+    private Path crossMiddlePath()       { return line(checkHivePose, middleTurnPose).linear(checkHivePose, middleTurnPose); }
+    private Path finishOtherSidePath()   { return line(middleTurnPose, otherSideShootPose).linear(middleTurnPose, otherSideShootPose); }
 
     @Override
     public void init() {
         Robot.updateAlliance(ALLIANCE);
         stateTimer = new Timer();
-        hiveChecker = new HiveStatusChecker();
+        hiveChecker = new HiveStatusChecker(HIVE_CHECK_WINDOW_MS, HIVE_CHECK_MIN_FRAMES);
         robot = new Robot(hardwareMap, telemetry);
         tracker = new TurretTracker(robot);
         tracker.setAlliance(ALLIANCE);
         tracker.setAutoFieldHalfSwitchEnabled(true);
+        tracker.zeroTurretEncoder();
         tracker.start();
 
         follower = Constants.create(hardwareMap);
@@ -112,9 +123,9 @@ public class BlueAuto extends OpMode {
             flowerServo = null;
         }
 
-        telemetry.addLine("Blue Auto Initialized (Preload -> Corner -> Check Hive -> Same or Other Half)");
-        telemetry.addData("Auto Field-Half Pipeline", "ON (Start=%s Pipe %d)",
-                tracker.getActiveFieldHalf(), tracker.getPipelineIndex());
+        telemetry.addLine("Blue Auto Initialized: (144,60) Preload -> Corner Wall Intake -> Check (132,60) -> Same or (12,60)");
+        telemetry.addData("Auto Field-Half Pipeline", "ON (BLUE: X<72=Pipe 2, X>72=Pipe 3 | Current=Pipe %d)",
+                tracker.getPipelineIndex());
         telemetry.update();
     }
 
@@ -136,6 +147,8 @@ public class BlueAuto extends OpMode {
         updateStateMachine(pose);
 
         telemetry.addData("State", "%s (%.0f ms)", state, stateTimer.milliseconds());
+        telemetry.addData("Pipeline", "Pipe %d | TagVisible=%s",
+                tracker.getPipelineIndex(), tracker.isTargetVisible());
         telemetry.addData("Hive Check", "%s (seen=%d/%d frames)",
                 hiveChecker.getLastStatus(),
                 hiveChecker.getDetectedFrames(),
@@ -170,25 +183,35 @@ public class BlueAuto extends OpMode {
                 tracker.update(true, false, 0.0, pose);
 
                 if (elapsed >= FEED_TIME_MS) {
-                    robot.intake.stopFeeding();
                     robot.gate.close();
                     robot.shooter.stopShoot();
                     robot.turret.stop();
-                    follower.follow(alignPath());
-                    setState(State.ALIGN_FOR_POLLEN);
+                    // Start intake as we step slightly forward and turn left 90°
+                    robot.intake.startIntake();
+                    follower.follow(stepForwardTurnPath());
+                    setState(State.STEP_FORWARD_AND_TURN);
                 }
                 break;
 
-            case ALIGN_FOR_POLLEN:
+            case STEP_FORWARD_AND_TURN:
+                robot.intake.startIntake();
                 tracker.update(false, false, 0.0, pose);
                 if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    robot.intake.startIntake();
-                    follower.follow(intakePath());
-                    setState(State.INTAKE_CORNER_POLLEN);
+                    follower.follow(driveToCornerPath());
+                    setState(State.DRIVE_STRAIGHT_TO_CORNER);
                 }
                 break;
 
-            case INTAKE_CORNER_POLLEN:
+            case DRIVE_STRAIGHT_TO_CORNER:
+                robot.intake.startIntake();
+                tracker.update(false, false, 0.0, pose);
+                if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
+                    follower.follow(wallSweepPath());
+                    setState(State.SWEEP_WALL_INTAKE);
+                }
+                break;
+
+            case SWEEP_WALL_INTAKE:
                 robot.intake.startIntake();
                 tracker.update(false, false, 0.0, pose);
                 if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
@@ -200,17 +223,18 @@ public class BlueAuto extends OpMode {
                 robot.intake.startIntake();
                 tracker.update(false, false, 0.0, pose);
                 if (elapsed >= INTAKE_SETTLE_MS) {
+                    // Turn intake OFF after collecting all corner wall balls
                     robot.intake.stopIntake();
                     if (tracker.isEncoderConnected()) {
                         tracker.requestReturnToZero();
                     }
-                    follower.follow(lookOwnPath());
-                    setState(State.LOOK_AT_OWN_HIVE);
+                    follower.follow(returnToCheckPath());
+                    setState(State.RETURN_TO_CHECK_HIVE);
                 }
                 break;
 
-            case LOOK_AT_OWN_HIVE:
-                // Re-center turret while turning back to face our original hive
+            case RETURN_TO_CHECK_HIVE:
+                // Return to (132, 60, 180°) while centering turret to inspect the Blue Hive AprilTags
                 tracker.update(false, false, 0.0, pose);
                 if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
                     tracker.cancelReturnToZero();
@@ -221,20 +245,20 @@ public class BlueAuto extends OpMode {
                 break;
 
             case CHECK_HIVE_STATUS:
-                // Poll Limelight on Blue half (Pipeline 3) to check if the Blue Hive is still up
+                // Check if Limelight (Blue Pipe 3) can still see the Blue Hive AprilTags
                 tracker.update(true, false, 0.0, pose);
                 HiveStatusChecker.HiveStatus status = hiveChecker.update(tracker.isTargetVisible(), elapsed);
                 if (status == HiveStatusChecker.HiveStatus.UP) {
-                    // Hive did not tip — shoot the newly intaked 4 pollen into this same hive
+                    // Hive is still UP -> shoot the corner balls into this same Blue Hive (Pipe 3)
                     robot.shooter.setRPM(SHOOT_RPM);
                     setState(State.SPINUP_SAME_HIVE);
                 } else if (status == HiveStatusChecker.HiveStatus.DOWN) {
-                    // Hive is down — cross to the Red half to shoot into the other hive
+                    // Hive is TIPPED -> cross through middle of map while doing a 180° to (12, 60, 0°)
                     if (tracker.isEncoderConnected()) {
                         tracker.requestReturnToZero();
                     }
-                    follower.follow(transitPath());
-                    setState(State.DRIVE_TO_MIDLINE);
+                    follower.follow(crossMiddlePath());
+                    setState(State.CROSS_MIDDLE_HALF);
                 }
                 break;
 
@@ -265,18 +289,19 @@ public class BlueAuto extends OpMode {
                 }
                 break;
 
-            case DRIVE_TO_MIDLINE:
+            case CROSS_MIDDLE_HALF:
+                // Crossing below X = 72" automatically switches Blue pipeline 3 -> 2
                 tracker.update(false, false, 0.0, pose);
                 if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
-                    robot.shooter.setRPM(SHOOT_RPM); // pre-spin while crossing to the Red half
-                    follower.follow(otherHalfPath());
-                    setState(State.DRIVE_OTHER_HALF);
+                    robot.shooter.setRPM(SHOOT_RPM); // pre-spin flywheel while completing 180° to (12, 60)
+                    follower.follow(finishOtherSidePath());
+                    setState(State.FINISH_180_TO_OTHER_SIDE);
                 }
                 break;
 
-            case DRIVE_OTHER_HALF:
+            case FINISH_180_TO_OTHER_SIDE:
                 robot.shooter.setRPM(SHOOT_RPM);
-                // Crossing X = 72" automatically switches Limelight to RED_SIDE (Pipeline 2)
+                // X < 72" keeps Blue Pipeline 2 active automatically
                 tracker.update(false, false, 0.0, pose);
                 if (!follower.isBusy() || elapsed >= PATH_TIMEOUT_MS) {
                     tracker.cancelReturnToZero();

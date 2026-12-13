@@ -9,10 +9,12 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class Robot {
 
-    public static final int BLUE_TARGET_TAG_ID = 3;
+    public static final int BLUE_TARGET_TAG_ID = 20;
     public static final int PIPELINE_ID_BLUE = 2;
-    public static final int RED_TARGET_TAG_ID = 4;
+    public static final int PIPELINE_ID_BLUE_2 = 3;
+    public static final int RED_TARGET_TAG_ID = 24;
     public static final int PIPELINE_ID_RED = 0;
+    public static final int PIPELINE_ID_RED_2 = 4;
 
     public static final int RED_GOAL_X = 144;
     public static final int RED_GOAL_Y = 144;
@@ -55,8 +57,8 @@ public class Robot {
         if (hardwareMap != null) {
             try {
                 this.limelight = hardwareMap.get(Limelight3A.class, LIMELIGHT_NAME);
-                this.limelight.setPollRateHz(100);
-                this.limelight.pipelineSwitch(current_pipeline_id);
+                // 90 Hz background polling captures every new AprilTag frame with minimal latency
+                this.limelight.setPollRateHz(90);
             } catch (Exception e) {
                 this.limelight = null;
             }

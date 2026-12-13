@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
-import com.qualcomm.hardware.limelightvision.LLStatus;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -14,6 +13,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Dedicated Limelight 3A AprilTag vision class for turret tracking.
@@ -30,10 +33,10 @@ import java.util.Locale;
  *   <li><b>{@code distanceInches}</b>: Planar horizontal distance to the AprilTag in inches.</li>
  * </ul>
  *
- * <p>Default Hive Pipeline &amp; AprilTag Configurations:
+ * <p>Default Hive Pipeline Configurations:
  * <ul>
- *   <li><b>Red Hive</b>: Pipeline {@code 0}, AprilTag ID {@code 4} ({@link Robot#PIPELINE_ID_RED}, {@link Robot#RED_TARGET_TAG_ID})</li>
- *   <li><b>Blue Hive</b>: Pipeline {@code 2}, AprilTag ID {@code 3} ({@link Robot#PIPELINE_ID_BLUE}, {@link Robot#BLUE_TARGET_TAG_ID})</li>
+ *   <li><b>Red Hives</b>: Pipeline {@code 0} and Pipeline {@code 4} ({@link Robot#PIPELINE_ID_RED}, {@link Robot#PIPELINE_ID_RED_2})</li>
+ *   <li><b>Blue Hives</b>: Pipeline {@code 2} and Pipeline {@code 3} ({@link Robot#PIPELINE_ID_BLUE}, {@link Robot#PIPELINE_ID_BLUE_2})</li>
  * </ul>
  * </p>
  */
@@ -43,9 +46,11 @@ public class LimelightVision {
     public static final double METERS_TO_INCHES = 39.37007874;
     public static final double DEFAULT_BEARING_FILTER_ALPHA = 0.65;
     public static final double DEFAULT_STATIC_OFFSET_DEG = 0.0;
+    // Upside-down Limelight horizontal sign correction (+ = target is to the right / turn CW)
+    public static final boolean DEFAULT_INVERT_TX = true;
     public static final int ANY_TAG_ID = -1;
 
-    private static final long PIPELINE_REASSERT_INTERVAL_MS = 500L;
+    private static final long PIPELINE_REASSERT_INTERVAL_MS = 1000L;
 
     /**
      * Immutable snapshot of one Limelight 3A AprilTag measurement.
@@ -70,6 +75,7 @@ public class LimelightVision {
         public final double distanceInches;
 
         public final double rawTxDeg;
+        public final double rawTyDeg;
         public final double rawBearingDeg;
         public final double filteredBearingDeg;
         public final double targetArea;
@@ -88,6 +94,7 @@ public class LimelightVision {
                                double hiveAngleRelRobotDeg,
                                double distanceInches,
                                double rawTxDeg,
+                               double rawTyDeg,
                                double rawBearingDeg,
                                double filteredBearingDeg,
                                double targetArea,
@@ -107,6 +114,7 @@ public class LimelightVision {
             this.hiveAngleRelRobotDeg = hiveAngleRelRobotDeg;
             this.distanceInches = distanceInches;
             this.rawTxDeg = rawTxDeg;
+            this.rawTyDeg = rawTyDeg;
             this.rawBearingDeg = rawBearingDeg;
             this.filteredBearingDeg = filteredBearingDeg;
             this.targetArea = targetArea;
@@ -136,6 +144,7 @@ public class LimelightVision {
                     0.0,
                     0.0,
                     0.0,
+                    0.0,
                     0.0);
         }
     }
@@ -143,16 +152,25 @@ public class LimelightVision {
     private Limelight3A limelight;
     private boolean connected = false;
 
-    private int pipelineIndex = Robot.PIPELINE_ID_RED;
-    private int targetTagId = Robot.RED_TARGET_TAG_ID;
+    private volatile int pipelineIndex = Robot.PIPELINE_ID_RED;
+    private int targetTagId = ANY_TAG_ID;
     private int activeLimelightPipeline = -1;
     private long lastPipelineSwitchMs = 0L;
     private String activePipelineType = "UNKNOWN";
 
+    // Single daemon background thread for blocking HTTP POST pipelineSwitch() (15s SDK timeout)
+    // so pipeline switching NEVER blocks init(), loop(), or stop() on the OpMode thread.
+    private ExecutorService pipelineSwitchExecutor;
+    private final AtomicBoolean pipelineSwitchInFlight = new AtomicBoolean(false);
+    private final AtomicInteger pendingPipelineIndex = new AtomicInteger(-1);
+
     private double bearingFilterAlpha = DEFAULT_BEARING_FILTER_ALPHA;
     private double staticOffsetDeg = DEFAULT_STATIC_OFFSET_DEG;
+    private boolean useTyForHorizontal = false;
+    private boolean invertTx = DEFAULT_INVERT_TX;
     private double filteredBearingDeg = 0.0;
     private boolean hasFilteredBearing = false;
+    private double lastFrameTimestamp = Double.NaN;
 
     private double fps = 0.0;
     private double latencyMs = 0.0;
@@ -184,21 +202,29 @@ public class LimelightVision {
     }
 
     /**
-     * Starts Limelight polling and switches to the configured pipeline.
+     * Starts Limelight polling and asynchronously switches to the configured pipeline.
      */
     public void start() {
         if (limelight != null) {
             try {
                 limelight.start();
-                sendPipelineSwitchNow(pipelineIndex);
             } catch (Exception ignored) {}
+            sendPipelineSwitchAsync(pipelineIndex);
         }
     }
 
     /**
-     * Stops Limelight polling.
+     * Stops Limelight polling immediately without blocking the OpMode {@code stop()} watchdog.
      */
     public void stop() {
+        pendingPipelineIndex.set(-1);
+        if (pipelineSwitchExecutor != null) {
+            try {
+                pipelineSwitchExecutor.shutdownNow();
+            } catch (Exception ignored) {}
+            pipelineSwitchExecutor = null;
+        }
+        pipelineSwitchInFlight.set(false);
         if (limelight != null) {
             try {
                 limelight.stop();
@@ -216,11 +242,11 @@ public class LimelightVision {
     }
 
     /**
-     * Commands the Limelight to switch to {@code index}.
+     * Commands the Limelight to switch to {@code index} asynchronously (non-blocking).
      */
     public void setPipelineIndex(int index) {
         this.pipelineIndex = index;
-        sendPipelineSwitchNow(index);
+        sendPipelineSwitchAsync(index);
     }
 
     public void setTargetTagId(int targetTagId) {
@@ -237,21 +263,63 @@ public class LimelightVision {
     public void resetFilter() {
         filteredBearingDeg = 0.0;
         hasFilteredBearing = false;
+        lastFrameTimestamp = Double.NaN;
     }
 
-    private void sendPipelineSwitchNow(int index) {
+    private void sendPipelineSwitchAsync(int index) {
         lastPipelineSwitchMs = System.currentTimeMillis();
-        if (limelight != null) {
-            try {
-                limelight.pipelineSwitch(index);
-            } catch (Exception ignored) {}
+        if (limelight == null) {
+            return;
+        }
+        pendingPipelineIndex.set(index);
+        if (!pipelineSwitchInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        ExecutorService exec = ensurePipelineSwitchExecutor();
+        try {
+            exec.execute(() -> {
+                try {
+                    while (!Thread.currentThread().isInterrupted()) {
+                        int target = pendingPipelineIndex.getAndSet(-1);
+                        if (target < 0) {
+                            break;
+                        }
+                        try {
+                            limelight.pipelineSwitch(target);
+                        } catch (Exception ignored) {}
+                    }
+                } finally {
+                    pipelineSwitchInFlight.set(false);
+                    // Handle a request that arrived right as we were exiting
+                    int trailing = pendingPipelineIndex.get();
+                    if (trailing >= 0 && pipelineSwitchExecutor != null && !pipelineSwitchExecutor.isShutdown()) {
+                        sendPipelineSwitchAsync(trailing);
+                    }
+                }
+            });
+        } catch (Exception ignored) {
+            pipelineSwitchInFlight.set(false);
         }
     }
 
+    private synchronized ExecutorService ensurePipelineSwitchExecutor() {
+        if (pipelineSwitchExecutor == null || pipelineSwitchExecutor.isShutdown()) {
+            pipelineSwitchExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "LimelightPipelineSwitch");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        return pipelineSwitchExecutor;
+    }
+
     private void ensurePipelineIndex() {
+        if (pipelineSwitchInFlight.get()) {
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastPipelineSwitchMs >= PIPELINE_REASSERT_INTERVAL_MS) {
-            sendPipelineSwitchNow(pipelineIndex);
+            sendPipelineSwitchAsync(pipelineIndex);
         }
     }
 
@@ -272,20 +340,7 @@ public class LimelightVision {
             return latestReading;
         }
 
-        // 1. Check Limelight status & enforce active pipeline
-        try {
-            LLStatus status = limelight.getStatus();
-            if (status != null) {
-                fps = status.getFps();
-                activeLimelightPipeline = status.getPipelineIndex();
-                activePipelineType = (status.getPipelineType() != null) ? status.getPipelineType() : "UNKNOWN";
-                if (activeLimelightPipeline != pipelineIndex) {
-                    ensurePipelineIndex();
-                }
-            }
-        } catch (Exception ignored) {}
-
-        // 2. Fetch latest result
+        // 1. Fetch latest result (100% non-blocking: reads cached result from background poller)
         LLResult result;
         try {
             result = limelight.getLatestResult();
@@ -294,19 +349,34 @@ public class LimelightVision {
             return latestReading;
         }
 
-        if (result == null || !result.isValid()) {
+        if (result == null) {
+            latestReading = AprilTagReading.empty(false, visibleIds);
+            return latestReading;
+        }
+
+        // Read pipeline metadata directly from cached LLResult (no blocking HTTP getStatus() calls)
+        activeLimelightPipeline = result.getPipelineIndex();
+        String pType = result.getPipelineType();
+        if (pType != null && !pType.isEmpty()) {
+            activePipelineType = pType;
+        }
+        if (activeLimelightPipeline != pipelineIndex) {
+            ensurePipelineIndex();
+        }
+
+        if (!result.isValid()) {
             latestReading = AprilTagReading.empty(false, visibleIds);
             return latestReading;
         }
 
         latencyMs = result.getCaptureLatency() + result.getTargetingLatency();
-        if (result.getPipelineIndex() != pipelineIndex) {
-            ensurePipelineIndex();
-        }
 
-        // 3. Select the matching AprilTag (filtered by targetTagId if configured, else largest area)
+        // 3. Collect ALL matching AprilTags on the active pipeline.
+        //    When more than 1 AprilTag is visible, average all their coordinates so the turret
+        //    never flickers back and forth between competing tags of similar area.
         List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
-        LLResultTypes.FiducialResult bestTag = null;
+        List<LLResultTypes.FiducialResult> matchedTags = new ArrayList<>();
+        LLResultTypes.FiducialResult primaryTag = null;
         double bestTagArea = -1.0;
 
         if (fiducials != null) {
@@ -317,65 +387,117 @@ public class LimelightVision {
                 if (targetTagId >= 0 && id != targetTagId) {
                     continue;
                 }
+                matchedTags.add(fr);
                 double area = fr.getTargetArea();
-                if (bestTag == null || area > bestTagArea) {
-                    bestTag = fr;
+                if (primaryTag == null || area > bestTagArea) {
+                    primaryTag = fr;
                     bestTagArea = area;
                 }
             }
         }
 
-        if (bestTag == null) {
-            latestReading = AprilTagReading.empty(true, visibleIds);
-            return latestReading;
-        }
-
-        int lockedTagId = bestTag.getFiducialId();
-        double rawTxDeg = bestTag.getTargetXDegrees();
-        double targetArea = bestTag.getTargetArea();
-
-        // 4. Tag position relative to camera (targetPoseCameraSpace: +X right, +Y up, +Z forward)
-        double tagXMeters = 0.0;
-        double tagZMeters = 0.0;
+        int lockedTagId = -1;
+        double rawTxDeg;
+        double rawTyDeg;
+        double targetArea;
         double tagRightIn = 0.0;
         double tagUpIn = 0.0;
         double tagForwardIn = 0.0;
         double distanceInches = 0.0;
-
-        Pose3D targetPoseCamSpace = bestTag.getTargetPoseCameraSpace();
-        if (targetPoseCamSpace != null && targetPoseCamSpace.getPosition() != null) {
-            Position tPos = targetPoseCamSpace.getPosition();
-            tagXMeters = tPos.x;
-            tagZMeters = tPos.z;
-            tagRightIn = metersToInches(tPos.x);
-            tagUpIn = metersToInches(tPos.y);
-            tagForwardIn = metersToInches(tPos.z);
-            distanceInches = metersToInches(Math.hypot(tPos.x, tPos.z));
-        }
-
-        // 5. Camera position relative to AprilTag (cameraPoseTargetSpace)
         double camRelTagXIn = 0.0;
         double camRelTagZIn = 0.0;
         double camRelTagYawDeg = 0.0;
 
-        Pose3D camPoseTargetSpace = bestTag.getCameraPoseTargetSpace();
-        if (camPoseTargetSpace != null) {
-            if (camPoseTargetSpace.getPosition() != null) {
-                Position cPos = camPoseTargetSpace.getPosition();
-                camRelTagXIn = metersToInches(cPos.x);
-                camRelTagZIn = metersToInches(cPos.z);
+        if (!matchedTags.isEmpty()) {
+            lockedTagId = (primaryTag != null) ? primaryTag.getFiducialId() : matchedTags.get(0).getFiducialId();
+
+            double sumTx = 0.0;
+            double sumTy = 0.0;
+            double sumArea = 0.0;
+            double sumTagRightIn = 0.0;
+            double sumTagUpIn = 0.0;
+            double sumTagForwardIn = 0.0;
+            int poseCamCount = 0;
+
+            double sumCamRelXIn = 0.0;
+            double sumCamRelZIn = 0.0;
+            int camRelPosCount = 0;
+            double sumYawSin = 0.0;
+            double sumYawCos = 0.0;
+            int camRelYawCount = 0;
+
+            for (LLResultTypes.FiducialResult tag : matchedTags) {
+                sumTx += tag.getTargetXDegrees();
+                sumTy += tag.getTargetYDegrees();
+                sumArea += tag.getTargetArea();
+
+                Pose3D targetPoseCamSpace = tag.getTargetPoseCameraSpace();
+                if (targetPoseCamSpace != null && targetPoseCamSpace.getPosition() != null) {
+                    Position tPos = targetPoseCamSpace.getPosition();
+                    sumTagRightIn += metersToInches(tPos.x);
+                    sumTagUpIn += metersToInches(tPos.y);
+                    sumTagForwardIn += metersToInches(tPos.z);
+                    poseCamCount++;
+                }
+
+                Pose3D camPoseTargetSpace = tag.getCameraPoseTargetSpace();
+                if (camPoseTargetSpace != null) {
+                    if (camPoseTargetSpace.getPosition() != null) {
+                        Position cPos = camPoseTargetSpace.getPosition();
+                        sumCamRelXIn += metersToInches(cPos.x);
+                        sumCamRelZIn += metersToInches(cPos.z);
+                        camRelPosCount++;
+                    }
+                    if (camPoseTargetSpace.getOrientation() != null) {
+                        double yawRad = Math.toRadians(camPoseTargetSpace.getOrientation().getYaw(AngleUnit.DEGREES));
+                        sumYawSin += Math.sin(yawRad);
+                        sumYawCos += Math.cos(yawRad);
+                        camRelYawCount++;
+                    }
+                }
             }
-            if (camPoseTargetSpace.getOrientation() != null) {
-                camRelTagYawDeg = camPoseTargetSpace.getOrientation().getYaw(AngleUnit.DEGREES);
+
+            int n = matchedTags.size();
+            rawTxDeg = sumTx / n;
+            rawTyDeg = sumTy / n;
+            targetArea = sumArea / n;
+
+            if (poseCamCount > 0) {
+                tagRightIn = sumTagRightIn / poseCamCount;
+                tagUpIn = sumTagUpIn / poseCamCount;
+                tagForwardIn = sumTagForwardIn / poseCamCount;
+                distanceInches = Math.hypot(tagRightIn, tagForwardIn);
             }
+            if (camRelPosCount > 0) {
+                camRelTagXIn = sumCamRelXIn / camRelPosCount;
+                camRelTagZIn = sumCamRelZIn / camRelPosCount;
+            }
+            if (camRelYawCount > 0) {
+                camRelTagYawDeg = Math.toDegrees(Math.atan2(sumYawSin / camRelYawCount, sumYawCos / camRelYawCount));
+            }
+        } else if (targetTagId < 0) {
+            // Fallback: result.isValid() is true (v == 1) even if fiducialResults list is empty
+            rawTxDeg = result.getTx();
+            rawTyDeg = result.getTy();
+            targetArea = result.getTa();
+        } else {
+            latestReading = AprilTagReading.empty(true, visibleIds);
+            return latestReading;
         }
 
-        // 6. Compute turret turn angle and hive angle relative to robot
-        double rawBearingDeg = computeBearingFromCameraSpace(tagXMeters, tagZMeters, rawTxDeg);
+        // 5. Align horizontally ONLY (ignores vertical pitch/height offset since camera cannot tilt).
+        //    Standard landscape mount uses tx (- = left, + = right); sideways 90° mount can enable useTyForHorizontal.
+        //    Only apply EMA when a genuinely new Limelight frame arrives (checked via frame timestamp)
+        //    so every single camera frame updates immediately with minimal lag.
+        double rawBearingDeg = selectHorizontalOffsetDeg(rawTxDeg, rawTyDeg, useTyForHorizontal, invertTx);
+        double frameTs = result.getTimestamp();
+        boolean isNewFrame = Double.isNaN(lastFrameTimestamp) || frameTs != lastFrameTimestamp;
+        lastFrameTimestamp = frameTs;
+
         if (!hasFilteredBearing) {
             filteredBearingDeg = rawBearingDeg;
             hasFilteredBearing = true;
-        } else {
+        } else if (isNewFrame) {
             filteredBearingDeg = bearingFilterAlpha * rawBearingDeg
                     + (1.0 - bearingFilterAlpha) * filteredBearingDeg;
         }
@@ -392,6 +514,7 @@ public class LimelightVision {
                 hiveAngleRelRobotDeg,
                 distanceInches,
                 rawTxDeg,
+                rawTyDeg,
                 rawBearingDeg,
                 filteredBearingDeg,
                 targetArea,
@@ -408,6 +531,41 @@ public class LimelightVision {
 
     public static double metersToInches(double meters) {
         return meters * METERS_TO_INCHES;
+    }
+
+    /**
+     * Averages a list of coordinate readings (returns {@code 0.0} if null or empty).
+     */
+    public static double averageCoordinates(double... values) {
+        if (values == null || values.length == 0) {
+            return 0.0;
+        }
+        double sum = 0.0;
+        for (double v : values) {
+            sum += v;
+        }
+        return sum / values.length;
+    }
+
+    /**
+     * Selects the 2D horizontal alignment offset from the Limelight crosshair, completely ignoring
+     * the perpendicular (vertical pitch) axis.
+     */
+    public static double selectHorizontalOffsetDeg(double txDeg, double tyDeg, boolean useTyAxis) {
+        return selectHorizontalOffsetDeg(txDeg, tyDeg, useTyAxis, false);
+    }
+
+    /**
+     * Selects the 2D horizontal alignment offset from the Limelight crosshair, completely ignoring
+     * the perpendicular (vertical pitch) axis, with optional sign inversion for inverted mounts.
+     */
+    public static double selectHorizontalOffsetDeg(double txDeg,
+                                                   double tyDeg,
+                                                   boolean useTyAxis,
+                                                   boolean invertSign) {
+        double raw = useTyAxis ? tyDeg : txDeg;
+        double out = invertSign ? -raw : raw;
+        return (out == -0.0) ? 0.0 : out;
     }
 
     /**
@@ -495,6 +653,14 @@ public class LimelightVision {
     public void setBearingFilterAlpha(double alpha) {
         this.bearingFilterAlpha = Math.max(0.05, Math.min(1.0, alpha));
     }
+
+    public boolean isUseTyForHorizontal() { return useTyForHorizontal; }
+    public void setUseTyForHorizontal(boolean useTyForHorizontal) {
+        this.useTyForHorizontal = useTyForHorizontal;
+    }
+
+    public boolean isInvertTx() { return invertTx; }
+    public void setInvertTx(boolean invertTx) { this.invertTx = invertTx; }
 
     /**
      * Formats an angle in degrees for telemetry, returning {@code "--"} when {@code NaN} or infinite.
