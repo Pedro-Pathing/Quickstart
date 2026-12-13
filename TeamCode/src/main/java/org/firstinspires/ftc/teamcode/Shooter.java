@@ -1,23 +1,26 @@
 package org.firstinspires.ftc.teamcode;
 
-import com.qualcomm.hardware.rev.RevBlinkinLedDriver;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import java.util.Map;
 import java.util.TreeMap;
 
 public class Shooter {
 
+    public static final DcMotorSimple.Direction SHOOTER_DIRECTION = DcMotorSimple.Direction.FORWARD;
+    public static final DcMotorEx.ZeroPowerBehavior SHOOTER_ZERO_POWER = DcMotorEx.ZeroPowerBehavior.BRAKE;
+
     // Tuned flywheel velocity PIDF (applied to the motor controller's RUN_USING_ENCODER loop)
-    public static final double VELOCITY_P = 40.5;
+    public static final double VELOCITY_P = 20.1;
     public static final double VELOCITY_I = 0;
     public static final double VELOCITY_D = 0;
     public static final double VELOCITY_F = 12.6;
 
     // Every teleop shooting velocity uses this value
-    public static final int TELEOP_RPM = 1450;
+    public static final int TELEOP_RPM = 1500;
 
     public final int shooterCloseRPM = TELEOP_RPM;
     public final int shooterFarRPM = TELEOP_RPM;
@@ -63,10 +66,27 @@ public class Shooter {
         if (hardwareMap != null) {
             shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
             shooterMotor.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
-            shooterMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+            shooterMotor.setDirection(SHOOTER_DIRECTION);
             shooterMotor.setVelocityPIDFCoefficients(VELOCITY_P, VELOCITY_I, VELOCITY_D, VELOCITY_F);
-            shooterMotor.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+            shooterMotor.setZeroPowerBehavior(SHOOTER_ZERO_POWER);
         }
+    }
+
+    public void setPIDFCoefficients(double p, double i, double d, double f) {
+        if (shooterMotor != null) {
+            shooterMotor.setVelocityPIDFCoefficients(p, i, d, f);
+        }
+    }
+
+    public PIDFCoefficients getPIDFCoefficients() {
+        if (shooterMotor == null) {
+            return null;
+        }
+        return shooterMotor.getPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER);
+    }
+
+    public double getVelocity() {
+        return shooterMotor != null ? shooterMotor.getVelocity() : 0.0;
     }
 
     public void startCloseShoot() {
@@ -183,7 +203,7 @@ public class Shooter {
     }
 
     public boolean reachedSpeed() {
-        return shooterMotor.getVelocity() + 70 >= currentRPM ;
+        return shooterMotor.getVelocity() + 70 >= currentRPM;
     }
 
     public boolean reachMidSpeed() {

@@ -35,14 +35,14 @@ public class TurretPIDTuner extends OpMode {
     private static final String ENCODER_NAME = "turretEncoder";
     private static final double ENCODER_PER_TURRET = 2.75;
     private static final double ENCODER_DIRECTION = 1.0; // keep equal to TurretTrackerTeleop
-    private static final double MOTOR_DIRECTION = -1.0;  // motor +power = clockwise (Turret.turnClockwise)
+    private static final double MOTOR_DIRECTION = -1.0;  // +power = CW/right (Turret.turnClockwise), -power = CCW/left
 
-    private static final double LIMIT_DEG = 170;
-    private static final double HARD_LIMIT_DEG = 175;    // never drive outward beyond this
-    private static final double SETTLE_TOLERANCE_DEG = 1.0;
+    private static final double LIMIT_DEG = TurretTracker.DEFAULT_TURRET_LIMIT_DEG; // ±175° (350° soft)
+    private static final double HARD_LIMIT_DEG = TurretTracker.DEFAULT_TURRET_HARD_CUTOFF_DEG; // ±180° (360° max)
+    private static final double SETTLE_TOLERANCE_DEG = 2.0;
     private static final double SETTLE_HOLD_MS = 200;
-    private static final double I_ZONE_DEG = 15;         // integral only accumulates this close to the target
-    private static final double I_MAX_POWER = 0.3;       // clamp on the integral contribution
+    private static final double I_ZONE_DEG = TurretTracker.DEFAULT_I_ZONE_DEG;
+    private static final double I_MAX_POWER = TurretTracker.DEFAULT_I_MAX_POWER;
     private static final double[] STEP_SIZES_DEG = {15, 30, 60, 90};
 
     private static final String[] NAMES = {"kP", "kI", "kD", "kS", "MaxPower"};
@@ -50,7 +50,14 @@ public class TurretPIDTuner extends OpMode {
     private Turret turret;
     private AnalogInput encoder;
 
-    private final double[] gain = {0.02, 0.0, 0.0, 0.0, 0.6};
+    // Default gains pulled directly from TurretTracker so tuned values map 1-to-1 into TeleOp
+    private final double[] gain = {
+            TurretTracker.DEFAULT_KP,
+            TurretTracker.DEFAULT_KI,
+            TurretTracker.DEFAULT_KD,
+            TurretTracker.DEFAULT_KS,
+            TurretTracker.DEFAULT_MAX_POWER
+    };
     private final double[] initial = new double[5];
     private int selected = 0;
     private double step = 0.01;
@@ -82,7 +89,11 @@ public class TurretPIDTuner extends OpMode {
         encoder = hardwareMap.get(AnalogInput.class, ENCODER_NAME);
         lastEncoderDeg = readEncoderDegrees();
         unwrappedEncoderDeg = lastEncoderDeg;
+        // Reference 0° to the turret's initial starting position (matching TurretTracker ±170° wire limit)
         zeroEncoderDeg = lastEncoderDeg;
+        angle = 0.0;
+        lastAngle = 0.0;
+        target = 0.0;
         System.arraycopy(gain, 0, initial, 0, gain.length);
         dtTimer.reset();
 
@@ -128,9 +139,13 @@ public class TurretPIDTuner extends OpMode {
         showTelemetry();
     }
 
-    /** PID(+kS) on angle error, returns signed motor power. */
+    /** PID(+kS) on angle error, returns signed motor power (matches TurretTracker 1-to-1). */
     private double computePower(double dt) {
         double error = target - angle; // + = needs counter-clockwise
+        if (Math.abs(error) <= SETTLE_TOLERANCE_DEG) {
+            integral = 0;
+            return 0.0;
+        }
 
         if (Math.abs(error) < I_ZONE_DEG && gain[1] > 0) {
             integral += error * dt;
@@ -141,8 +156,10 @@ public class TurretPIDTuner extends OpMode {
         }
 
         double out = gain[0] * error + gain[1] * integral - gain[2] * velocity;
-        if (Math.abs(error) > SETTLE_TOLERANCE_DEG * 0.5) {
-            out += gain[3] * Math.signum(error);
+        if (Math.signum(out) != Math.signum(error)) {
+            out = 0.0;
+        } else if (Math.abs(out) > 1e-4 && gain[3] > 0.0) {
+            out += gain[3] * Math.signum(out);
         }
         double max = gain[4];
         out = Math.max(-max, Math.min(max, out));

@@ -13,6 +13,9 @@ public class Turret {
 
     public static final double DEFAULT_TURRET_POWER = 0.50;
 
+    // Absolute encoder angle (0-360) at which the turret is centered (pointing straight forward).
+    private static final double CENTER_ENCODER_DEG = 250.0;
+
     public DcMotorEx turretMotor;
     private double currentPower = 0.0;
 
@@ -26,6 +29,13 @@ public class Turret {
                 turretMotor = null;
             }
         }
+    }
+
+    /**
+     * Returns the absolute encoder angle (0-360 degrees) at which the turret is centered.
+     */
+    public static double getCenterEncoderDegrees() {
+        return CENTER_ENCODER_DEG;
     }
 
     /**

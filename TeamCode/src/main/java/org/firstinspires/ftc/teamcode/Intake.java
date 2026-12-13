@@ -4,10 +4,14 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 public class Intake {
+    public static final double DEFAULT_INTAKE_POWER = 1.0;
+    public static final double DEFAULT_SHOOTING_POWER = 1.0;
+    private static final double INTAKE_OFF = 0.0;
+
     public DcMotorEx intakeMotor;
-    private final double INTAKE_POWER = 1.0;
-    private final double SHOOTING_POWER = 0.5;
-    private final double INTAKE_OFF = 0.0;
+    private double intakePower = DEFAULT_INTAKE_POWER;
+    private double shootingPower = DEFAULT_SHOOTING_POWER;
+    private double currentPower = 0.0;
 
     public Intake(HardwareMap hardwareMap) {
         if (hardwareMap != null) {
@@ -17,20 +21,50 @@ public class Intake {
         }
     }
 
+    public void setPower(double power) {
+        currentPower = Math.max(-1.0, Math.min(1.0, power));
+        if (intakeMotor != null) {
+            intakeMotor.setPower(currentPower);
+        }
+    }
+
+    public double getPower() {
+        if (intakeMotor != null) {
+            return intakeMotor.getPower();
+        }
+        return currentPower;
+    }
+
+    public double getIntakePower() {
+        return intakePower;
+    }
+
+    public void setIntakePower(double power) {
+        this.intakePower = Math.max(0.05, Math.min(1.0, power));
+    }
+
+    public double getShootingPower() {
+        return shootingPower;
+    }
+
+    public void setShootingPower(double power) {
+        this.shootingPower = Math.max(0.05, Math.min(1.0, power));
+    }
+
     public void startIntake() {
-        intakeMotor.setPower(INTAKE_POWER);
+        setPower(intakePower);
     }
 
     public void startIntakeOnly() {
-        intakeMotor.setPower(INTAKE_POWER);
+        setPower(intakePower);
     }
 
     public void shootArtifacts() {
-        intakeMotor.setPower(SHOOTING_POWER);
+        setPower(shootingPower);
     }
 
     public void intakeStop() {
-        intakeMotor.setPower(INTAKE_OFF);
+        setPower(INTAKE_OFF);
     }
 
     public void stopIntake() {
@@ -46,6 +80,6 @@ public class Intake {
     }
 
     public void startReverseIntake() {
-        intakeMotor.setPower(-INTAKE_POWER);
+        setPower(-intakePower);
     }
 }

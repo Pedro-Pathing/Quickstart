@@ -9,15 +9,49 @@ public class DiagnosticLogicTest {
 
     @Test
     public void testDiagnosticModesEnum() {
-        // Verify all 6 modes exist with correct labels
+        // Verify all 9 modes exist (MENU + 8 guided component/tuner modes)
         DiagnosticTest.Mode[] modes = DiagnosticTest.Mode.values();
-        assertEquals(6, modes.length);
+        assertEquals(9, modes.length);
+        assertEquals("[0] COMPONENT MENU", DiagnosticTest.Mode.MENU.label);
         assertEquals("[1] DRIVETRAIN", DiagnosticTest.Mode.DRIVETRAIN.label);
-        assertEquals("[2] SHOOTER", DiagnosticTest.Mode.SHOOTER.label);
+        assertEquals("[2] SHOOTER (RPM + PIDF)", DiagnosticTest.Mode.SHOOTER.label);
         assertEquals("[3] INTAKE", DiagnosticTest.Mode.INTAKE.label);
-        assertEquals("[4] TURRET", DiagnosticTest.Mode.TURRET.label);
+        assertEquals("[4] TURRET (ENC + LL)", DiagnosticTest.Mode.TURRET.label);
         assertEquals("[5] GATE", DiagnosticTest.Mode.GATE.label);
-        assertEquals("[6] FULL TELEOP", DiagnosticTest.Mode.TELEOP.label);
+        assertEquals("[6] FLOWER ARM", DiagnosticTest.Mode.FLOWER_ARM.label);
+        assertEquals("[7] LIMELIGHT LUT", DiagnosticTest.Mode.LIMELIGHT_LUT.label);
+        assertEquals("[8] FULL TELEOP", DiagnosticTest.Mode.TELEOP.label);
+    }
+
+    @Test
+    public void testDiagnosticTunerHelpersAndIntakeTuning() {
+        // Servo position clamping & rounding
+        assertEquals(0.52, DiagnosticTest.clampServoPos(0.50 + 0.02), 1e-6);
+        assertEquals(1.0, DiagnosticTest.clampServoPos(1.25), 1e-6);
+        assertEquals(0.0, DiagnosticTest.clampServoPos(-0.10), 1e-6);
+
+        // Generic stepValue clamping
+        assertEquals(1475.0, DiagnosticTest.stepValue(1450.0, 25.0, 0.0, 2600.0), 1e-6);
+        assertEquals(0.0, DiagnosticTest.stepValue(10.0, -25.0, 0.0, 2600.0), 1e-6);
+        assertEquals(1.0, DiagnosticTest.stepValue(0.98, 0.05, 0.05, 1.0), 1e-6);
+
+        // Menu cursor wrapping
+        assertEquals(7, DiagnosticTest.wrapIndex(0, -1, 8));
+        assertEquals(0, DiagnosticTest.wrapIndex(7, 1, 8));
+        assertEquals(3, DiagnosticTest.wrapIndex(2, 1, 8));
+
+        // Intake live-tunable powers (null-safe)
+        Intake intake = new Intake(null);
+        intake.setIntakePower(0.85);
+        intake.setShootingPower(0.60);
+        assertEquals(0.85, intake.getIntakePower(), 1e-6);
+        assertEquals(0.60, intake.getShootingPower(), 1e-6);
+        intake.startIntake();
+        assertEquals(0.85, intake.getPower(), 1e-6);
+        intake.shootArtifacts();
+        assertEquals(0.60, intake.getPower(), 1e-6);
+        intake.intakeStop();
+        assertEquals(0.0, intake.getPower(), 1e-6);
     }
 
     @Test
@@ -149,9 +183,9 @@ public class DiagnosticLogicTest {
     @Test
     public void testShooterPresetRPMValues() {
         Shooter shooter = new Shooter(null);
-        assertEquals(970, shooter.shooterCloseRPM);
+        assertEquals(Shooter.TELEOP_RPM, shooter.shooterCloseRPM);
         assertEquals(1050, shooter.autonMidRPM);
-        assertEquals(1375, shooter.shooterFarRPM);
+        assertEquals(Shooter.TELEOP_RPM, shooter.shooterFarRPM);
     }
 
     @Test

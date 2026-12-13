@@ -71,6 +71,7 @@ public class RobotTeleop extends OpMode {
     @Override
     public void start() {
         timer.reset();
+        robot.cargoTracker.resetPowerMonitor();
     }
 
     @Override
@@ -96,7 +97,7 @@ public class RobotTeleop extends OpMode {
         Pose currentPose = follower.pose();
         double distanceToGoal = robot.getDistanceFromGoal(follower);
 
-        // ------------------ VOLTAGE CARGO TRACKER ------------------
+        // ------------------ VOLTAGE CARGO TRACKER & POWER DRAIN MONITOR ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
         robot.cargoTracker.update(drivetrainMagnitude);
 
