@@ -24,6 +24,17 @@ public class LimelightVisionTest {
         // Missing/too-close 3D depth (<= 0.05m) falls back to 2D tx
         assertEquals(-12.5, LimelightVision.computeBearingFromCameraSpace(0.0, 0.0, -12.5), 1e-6);
         assertEquals(8.0, LimelightVision.computeBearingFromCameraSpace(0.5, 0.05, 8.0), 1e-6);
+
+        // 2D horizontal alignment ignores vertical axis (tx for landscape, ty if sideways 90°, optional sign invert)
+        assertEquals(-14.0, LimelightVision.selectHorizontalOffsetDeg(-14.0, 22.0, false), 1e-6);
+        assertEquals(22.0, LimelightVision.selectHorizontalOffsetDeg(-14.0, 22.0, true), 1e-6);
+        assertEquals(14.0, LimelightVision.selectHorizontalOffsetDeg(-14.0, 22.0, false, true), 1e-6);
+        assertTrue(LimelightVision.DEFAULT_INVERT_TX);
+
+        // Multi-AprilTag coordinate averaging
+        assertEquals(0.0, LimelightVision.averageCoordinates(-10.0, 10.0), 1e-6);
+        assertEquals(5.0, LimelightVision.averageCoordinates(2.0, 5.0, 8.0), 1e-6);
+        assertEquals(0.0, LimelightVision.averageCoordinates(), 1e-6);
     }
 
     @Test
@@ -76,14 +87,14 @@ public class LimelightVisionTest {
         LimelightVision vision = new LimelightVision((com.qualcomm.hardware.limelightvision.Limelight3A) null);
         assertFalse(vision.isConnected());
 
-        // Default Red Hive config: Pipeline 0, Tag ID 4
+        // Default Red Hive config: Pipeline 0, accepts any tag configured on that pipeline
         assertEquals(Robot.PIPELINE_ID_RED, vision.getPipelineIndex());
-        assertEquals(Robot.RED_TARGET_TAG_ID, vision.getTargetTagId());
+        assertEquals(LimelightVision.ANY_TAG_ID, vision.getTargetTagId());
 
-        // Switch to Blue Hive config: Pipeline 2, Tag ID 3
-        vision.configureTarget(Robot.PIPELINE_ID_BLUE, Robot.BLUE_TARGET_TAG_ID);
+        // Switch to Blue Hive config: Pipeline 2, optional tag filter
+        vision.configureTarget(Robot.PIPELINE_ID_BLUE, LimelightVision.ANY_TAG_ID);
         assertEquals(2, vision.getPipelineIndex());
-        assertEquals(3, vision.getTargetTagId());
+        assertEquals(LimelightVision.ANY_TAG_ID, vision.getTargetTagId());
 
         // Static offset adjustment
         vision.setStaticOffsetDeg(1.5);
