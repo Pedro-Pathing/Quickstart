@@ -64,7 +64,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 public class FlywheelPIDFTuner extends LinearOpMode {
 
     // ---- Live-editable in FTC Dashboard ----
-    public static double P = 12.5;
+    public static double P = 25;
     public static double I = 0.0;
     public static double D = 1.0;
     public static double F = 12.22;

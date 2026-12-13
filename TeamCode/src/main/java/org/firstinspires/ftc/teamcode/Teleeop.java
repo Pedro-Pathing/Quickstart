@@ -40,13 +40,13 @@ public class Teleeop extends OpMode {
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     // Not final so FTC Dashboard can change it. The FlowerPath autos read it too.
-    public static double SHOOTER_RPM = 3800;
+    public static double SHOOTER_RPM = 3850;
     public static double BOOST_PER_SECOND = 250
             ; // RPM added per second of feeding
     public static double MAX_BOOST = 500;        // most it can add
-    static final double SHOOTER_REVERSE_RPM = 250;
+    static final double SHOOTER_REVERSE_RPM = 500;
     static final double SHOOTER_RPM_TOLERANCE = 150;
-    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(12.5, 0.0, 1.0, 12.22);
+    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(25, 0.0, 1.0, 12.22);
 
     // Intake and transfer
     static final double INTAKE_TICKS_PER_REV = 300;
@@ -54,8 +54,8 @@ public class Teleeop extends OpMode {
     static final double TRANSFER_POWER = 1.0;
 
     // Flower servo (position = angle / 180)
-    static final double FLOWER_UP_ANGLE = 8;
-    static final double FLOWER_DOWN_ANGLE = 93;
+    static final double FLOWER_UP_ANGLE = 0;
+    static final double FLOWER_DOWN_ANGLE = 83;
 
     private Follower follower;
     private DcMotorEx shooterMotor;
@@ -86,13 +86,13 @@ public class Teleeop extends OpMode {
 
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
         intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
-        transferMotor = hardwareMap.get(DcMotor.class, "transferMotor");
+        transferMotor = hardwareMap.get(DcMotorEx.class, "transferMotor");
         flowerServo = hardwareMap.get(Servo.class, "flowerMotor");
 
         // Same directions as the FlowerPath autos
-        intakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
         intakeMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
 
+        transferMotor.setDirection(DcMotorSimple.Direction.REVERSE);
         transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         //shooterMotor.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -151,19 +151,21 @@ public class Teleeop extends OpMode {
         boolean atSpeed = shooting && measuredRpm >= shooterRpm - SHOOTER_RPM_TOLERANCE;
 
         // ---------- Intake and transfer (gamepad 2) ----------
-        int direction = 0; // 1 = in/forward, -1 = out/reverse
-        if (shooting) {
-            if (gamepad2.b) {
-                direction = 1;
-            } else if (gamepad2.x) {
-                direction = -1;
-            }
-        } else if (gamepad2.left_bumper || gamepad2.b) {
-            direction = 1;
-        } else if (gamepad2.left_trigger_pressed || gamepad2.x) {
+        int intakeDirection = 0;
+        int direction = 0; // -1 = in/forward, 1 = out/reverse
+        if (gamepad2.left_trigger_pressed) {
+            intakeDirection = -1;
             direction = -1;
+        } else if (gamepad2.left_bumper) {
+            intakeDirection = 1;
+            direction = 1;
         }
-        intakeMotor.setVelocity(rpmToTicksPerSec(direction * INTAKE_RPM, INTAKE_TICKS_PER_REV));
+        if(gamepad2.b){
+            direction = -1;
+        } else if (gamepad2.x) {
+            direction = 1;
+        }
+        intakeMotor.setVelocity(rpmToTicksPerSec(intakeDirection * INTAKE_RPM, INTAKE_TICKS_PER_REV));
         transferMotor.setPower(direction * TRANSFER_POWER);
 
         // ---------- Flower servo (gamepad 2 Y toggles) ----------
