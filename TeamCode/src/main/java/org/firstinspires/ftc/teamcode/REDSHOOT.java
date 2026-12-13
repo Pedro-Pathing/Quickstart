@@ -38,7 +38,7 @@ public class REDSHOOT extends LinearOpMode {
     // ---- Intake and transfer (same directions as Teleeop) ----
     static final double INTAKE_TICKS_PER_REV = 300;
     static final double INTAKE_RPM = 1100;
-    static final double TRANSFER_POWER = 1.0;
+    static final double TRANSFER_POWER = 3.0;
     static final int FEED_DIRECTION = 1;    // transfer while shooting (right trigger + B)
     static final int INTAKE_DIRECTION = -1; // intake pulling in (left bumper)
 
@@ -48,7 +48,7 @@ public class REDSHOOT extends LinearOpMode {
     static final double PUSH_MS = 500;    // each push of transfer + intake
     static final double MIN_PAUSE_MS = 300;  // shortest gap between pushes
     static final double MAX_PAUSE_MS = 1000; // push anyway after this long
-    static final double SPEED_TOLERANCE_RPM = 150;
+    static final double SPEED_TOLERANCE_RPM = 80;
 
     private Follower follower;
     private DcMotorEx shooterMotor, intakeMotor;
