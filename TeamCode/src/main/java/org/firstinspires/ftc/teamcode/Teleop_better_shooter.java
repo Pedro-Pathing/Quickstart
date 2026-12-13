@@ -1,3 +1,4 @@
+
 package org.firstinspires.ftc.teamcode;
 
 import com.acmerobotics.dashboard.FtcDashboard;
@@ -15,7 +16,6 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -23,101 +23,206 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @TeleOp(name = "teleeop2", group = "Teleop")
 public class Teleop_better_shooter extends OpMode {
 
-    // =====================================
-    // SHOOTER SETTINGS (DASHBOARD-EDITABLE)
-    // =====================================
+    // ---------- SHOOTER SETTINGS ----------
 
     public static double SHOOTER_RPM = 3700;
+    public static double SHOOTER_TICKS_PER_REV = 28.0;
+
+    // BioBuzzBot's existing starting PIDF values
+    public static double SHOOTER_P = 25.0;
+    public static double SHOOTER_I = 0.0;
+    public static double SHOOTER_D = 0.0;
+    public static double SHOOTER_F = 12.5;
 
     public static double SHOOTER_RPM_TOLERANCE = 150;
+    public static double SHOOTER_REVERSE_RPM = 1500;
 
-    public static double READY_STABLE_MS = 150;
+    // Detect a shot when RPM drops this far below target
+    public static double SHOT_RPM_DROP_THRESHOLD = 350;
 
-    static final double SHOOTER_TICKS_PER_REV = 28.0;
+    // Require recovered RPM to remain stable before rearming
+    public static double READY_STABLE_MS = 100;
 
-    static final double SHOOTER_REVERSE_RPM = 500;
+    // ---------- FOUR-BALL SETTINGS ----------
 
-    // Existing REV Hub PIDF values
-    static final PIDFCoefficients SHOOTER_PIDF =
-            new PIDFCoefficients(23.000, 0.000, 0.000, 11.222);
+    public static int BALLS_TO_SHOOT = 4;
+    public static double TRANSFER_POWER = 1.0;
 
-    // =====================================
-    // INTAKE AND TRANSFER
-    // =====================================
+    // ---------- INTAKE SETTINGS ----------
 
-    static final double INTAKE_TICKS_PER_REV = 300;
+    public static double INTAKE_TICKS_PER_REV = 300;
+    public static double INTAKE_RPM = 1100;
 
-    static final double INTAKE_RPM = 1100;
+    // ---------- FLOWER SERVO ----------
 
-    static final double TRANSFER_POWER = 1.0;
+    public static double FLOWER_UP_ANGLE = 0;
+    public static double FLOWER_DOWN_ANGLE = 83;
 
-    // =====================================
-    // FLOWER SERVO
-    // =====================================
-
-    static final double FLOWER_UP_ANGLE = 0;
-
-    static final double FLOWER_DOWN_ANGLE = 83;
-
-    // =====================================
-    // HARDWARE
-    // =====================================
+    // ---------- HARDWARE ----------
 
     private Follower follower;
 
     private DcMotorEx shooterMotor;
-
     private DcMotorEx intakeMotor;
-
     private DcMotor transferMotor;
 
     private Servo flowerServo;
 
-    // =====================================
-    // TIMERS
-    // =====================================
+    // ---------- FOUR-BALL STATE ----------
 
-    private final ElapsedTime speedStableTimer = new ElapsedTime();
+    private boolean burstActive = false;
+    private boolean feedStarted = false;
 
-    private final ElapsedTime telemetryTimer = new ElapsedTime();
+    // True means a downward RPM drop can count as a shot.
+    private boolean shotDetectionArmed = false;
 
-    // =====================================
-    // STATE VARIABLES
-    // =====================================
+    private int ballsShot = 0;
 
+    private boolean speedStableTiming = false;
+
+    private boolean lastDpadUp = false;
+    private boolean lastY = false;
     private boolean flowerDown = false;
 
-    private boolean lastY = false;
+    private String burstStatus = "Ready";
 
-    private boolean wasWithinTolerance = false;
+    private final com.qualcomm.robotcore.util.ElapsedTime stableTimer =
+            new com.qualcomm.robotcore.util.ElapsedTime();
 
-    private boolean withinTolerance = false;
+    // ---------- HELPER METHODS ----------
 
-    private boolean readyToFeed = false;
-
-    private boolean feedBlocked = false;
-
-    private double measuredRpm = 0;
-
-    private double targetRpm = 0;
-
-    private double rpmError = 0;
-
-    private int transferDirection = 0;
-
-    private String shooterState = "OFF";
-
-    // =====================================
-    // RPM CONVERSION
-    // =====================================
-
-    static double rpmToTicksPerSec(double rpm, double ticksPerRev) {
+    private double rpmToTicks(double rpm, double ticksPerRev) {
         return rpm * ticksPerRev / 60.0;
     }
 
-    // =====================================
-    // INITIALIZATION
-    // =====================================
+    private boolean speedStable(boolean atSpeed) {
+
+        if (!atSpeed) {
+            speedStableTiming = false;
+            return false;
+        }
+
+        if (!speedStableTiming) {
+            stableTimer.reset();
+            speedStableTiming = true;
+        }
+
+        return stableTimer.milliseconds() >= READY_STABLE_MS;
+    }
+
+    // ---------- REFERENCE-TEAM PIDF LOOP ----------
+
+    private void shooterPIDFLoop(double targetRPM) {
+
+        // Apply PIDF coefficients EVERY loop,
+        // following the reference team's Shooter.java.
+
+        shooterMotor.setPIDFCoefficients(
+                DcMotor.RunMode.RUN_USING_ENCODER,
+                new PIDFCoefficients(
+                        SHOOTER_P,
+                        SHOOTER_I,
+                        SHOOTER_D,
+                        SHOOTER_F
+                )
+        );
+
+        // Continuously command the same target velocity.
+        shooterMotor.setVelocity(
+                rpmToTicks(targetRPM, SHOOTER_TICKS_PER_REV)
+        );
+    }
+
+    // ---------- START FOUR-BALL BURST ----------
+
+    private void startBurst() {
+
+        ballsShot = 0;
+
+        burstActive = true;
+        feedStarted = false;
+        shotDetectionArmed = false;
+        speedStableTiming = false;
+
+        burstStatus = "Spinning up";
+    }
+
+    private void cancelBurst() {
+
+        burstActive = false;
+        feedStarted = false;
+        shotDetectionArmed = false;
+        speedStableTiming = false;
+
+        burstStatus = "Cancelled";
+    }
+
+    // ---------- SHOT DETECTION ----------
+
+    private void updateShotCounter(double measuredRPM, boolean atSpeed) {
+
+        if (!burstActive) {
+            return;
+        }
+
+        // First wait until the flywheel reaches target speed.
+        // Startup acceleration cannot count as a shot.
+
+        if (!feedStarted) {
+
+            if (speedStable(atSpeed)) {
+
+                feedStarted = true;
+                shotDetectionArmed = true;
+
+                burstStatus = "Feeding continuously";
+            }
+
+            return;
+        }
+
+        // COUNT ONLY A DOWNWARD RPM DROP.
+        // An RPM increase can NEVER count as a shot.
+
+        if (shotDetectionArmed) {
+
+            if (measuredRPM <=
+                    SHOOTER_RPM - SHOT_RPM_DROP_THRESHOLD) {
+
+                ballsShot++;
+
+                // Disarm immediately so the same RPM drop
+                // cannot be counted multiple times.
+
+                shotDetectionArmed = false;
+                speedStableTiming = false;
+
+                burstStatus = "Shot " + ballsShot + " detected";
+
+                if (ballsShot >= BALLS_TO_SHOOT) {
+
+                    burstActive = false;
+                    feedStarted = false;
+
+                    burstStatus = "Four shots detected";
+                }
+            }
+
+        } else {
+
+            // Wait for RPM to recover near the target.
+            // This does NOT count another ball.
+
+            if (speedStable(atSpeed)) {
+
+                shotDetectionArmed = true;
+
+                burstStatus = "RPM recovered - detector rearmed";
+            }
+        }
+    }
+
+    // ---------- INIT ----------
 
     @Override
     public void init() {
@@ -129,72 +234,56 @@ public class Teleop_better_shooter extends OpMode {
 
         follower = Constants.create(hardwareMap);
 
-        shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
-
-        intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
-
-        transferMotor = hardwareMap.get(DcMotor.class, "transferMotor");
-
-        flowerServo = hardwareMap.get(Servo.class, "flowerMotor");
-
-        // Intake
-        intakeMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-
-        // Transfer
-        transferMotor.setDirection(DcMotorSimple.Direction.REVERSE);
-
-        transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-        // Shooter
-        shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-
-        shooterMotor.setPIDFCoefficients(
-                DcMotor.RunMode.RUN_USING_ENCODER,
-                SHOOTER_PIDF
+        shooterMotor = hardwareMap.get(
+                DcMotorEx.class, "shooterMotor"
         );
 
+        intakeMotor = hardwareMap.get(
+                DcMotorEx.class, "intakeMotor"
+        );
+
+        transferMotor = hardwareMap.get(
+                DcMotor.class, "transferMotor"
+        );
+
+        flowerServo = hardwareMap.get(
+                Servo.class, "flowerMotor"
+        );
+
+        shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         shooterMotor.setZeroPowerBehavior(
                 DcMotor.ZeroPowerBehavior.FLOAT
         );
 
-        telemetry.addLine("Shooter RPM Recovery System Initialized");
+        intakeMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
 
-        telemetry.update();
+        transferMotor.setDirection(
+                DcMotorSimple.Direction.REVERSE
+        );
+
+        transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+        flowerServo.setPosition(FLOWER_UP_ANGLE / 180.0);
     }
-
-    // =====================================
-    // START
-    // =====================================
 
     @Override
     public void start() {
 
         follower.setPose(new Pose(0, 0, 0));
-
         follower.update();
 
         flowerServo.setPosition(FLOWER_UP_ANGLE / 180.0);
-
-        speedStableTimer.reset();
-
-        telemetryTimer.reset();
     }
 
-    // =====================================
-    // MAIN LOOP
-    // =====================================
+    // ---------- MAIN LOOP ----------
 
     @Override
     public void loop() {
 
-        // =================================
-        // DRIVE - GAMEPAD 1
-        // =================================
+        // ---------- DRIVE ----------
 
         if (gamepad1.options) {
-
             Pose p = follower.pose();
-
             follower.setPose(new Pose(p.x(), p.y(), 0));
         }
 
@@ -207,187 +296,91 @@ public class Teleop_better_shooter extends OpMode {
 
         follower.update();
 
-        // =================================
-        // SHOOTER CONTROL
-        // =================================
+        // ---------- START / CANCEL FOUR-BALL SEQUENCE ----------
 
-        // Analog trigger check
-        boolean shooting = gamepad2.right_trigger > 0.1;
+        if (gamepad2.dpad_up && !lastDpadUp && !burstActive) {
+            startBurst();
+        }
 
-        // Read actual RPM
-        measuredRpm =
+        lastDpadUp = gamepad2.dpad_up;
+
+        if (gamepad2.dpad_down && burstActive) {
+            cancelBurst();
+        }
+
+        if (gamepad2.x && burstActive) {
+            cancelBurst();
+        }
+
+        // ---------- SHOOTER ----------
+
+        boolean shooterRequested =
+                gamepad2.right_trigger > 0.1 || burstActive;
+
+        double targetRPM = 0;
+
+        if (shooterRequested) {
+            targetRPM = SHOOTER_RPM;
+        } else if (gamepad2.right_bumper) {
+            targetRPM = -SHOOTER_REVERSE_RPM;
+        }
+
+        // This rewrites PIDF and commands velocity every loop.
+        shooterPIDFLoop(targetRPM);
+
+        double measuredRPM =
                 shooterMotor.getVelocity()
                         * 60.0 / SHOOTER_TICKS_PER_REV;
 
-        // Determine commanded RPM
-        targetRpm = 0;
+        boolean atSpeed =
+                shooterRequested &&
+                        Math.abs(measuredRPM - SHOOTER_RPM)
+                                <= SHOOTER_RPM_TOLERANCE;
 
-        if (shooting) {
+        // ---------- COUNT SHOTS FROM RPM DROPS ----------
 
-            // Never add a boost to the requested target
-            targetRpm = SHOOTER_RPM;
+        updateShotCounter(measuredRPM, atSpeed);
 
-        } else if (
-                gamepad2.left_bumper ||
-                        gamepad2.left_trigger > 0.1 ||
-                        gamepad2.right_bumper
-        ) {
+        // ---------- TRANSFER ----------
 
-            targetRpm = -SHOOTER_REVERSE_RPM;
+        double transferPower = 0;
+
+        if (burstActive && feedStarted) {
+
+            // Never pause during RPM recovery.
+            // Continue feeding until all four drops are detected.
+            transferPower = -TRANSFER_POWER;
+
+        } else if (!burstActive && gamepad2.b) {
+
+            // Manual feed
+            transferPower = -TRANSFER_POWER;
+
+        } else if (gamepad2.x && !burstActive) {
+
+            // Manual reverse
+            transferPower = TRANSFER_POWER;
         }
 
-        // Send velocity command to REV Hub
-        shooterMotor.setVelocity(
-                rpmToTicksPerSec(
-                        targetRpm,
-                        SHOOTER_TICKS_PER_REV
-                )
-        );
+        transferMotor.setPower(transferPower);
 
-        // =================================
-        // RPM RECOVERY MONITORING
-        // =================================
+        // ---------- INTAKE ----------
 
-        if (shooting) {
+        double intakeRPM = 0;
 
-            rpmError = targetRpm - measuredRpm;
-
-            withinTolerance =
-                    Math.abs(rpmError) <= SHOOTER_RPM_TOLERANCE;
-
-            // Start stability timing when entering tolerance
-            if (withinTolerance && !wasWithinTolerance) {
-
-                speedStableTimer.reset();
-
-            }
-
-            // RPM has dropped outside the acceptable range
-            if (!withinTolerance) {
-
-                speedStableTimer.reset();
-
-            }
-
-            wasWithinTolerance = withinTolerance;
-
-            // Require stable RPM before allowing another ball
-            readyToFeed =
-                    withinTolerance &&
-                            speedStableTimer.milliseconds() >= READY_STABLE_MS;
-
-        } else {
-
-            rpmError = 0;
-
-            withinTolerance = false;
-
-            readyToFeed = false;
-
-            wasWithinTolerance = false;
-
-            speedStableTimer.reset();
-        }
-
-        // =================================
-        // SHOOTER STATE
-        // =================================
-
-        if (targetRpm == 0) {
-
-            shooterState = "OFF";
-
-        } else if (targetRpm < 0) {
-
-            shooterState = "REVERSING";
-
-        } else if (
-                measuredRpm > targetRpm + SHOOTER_RPM_TOLERANCE
-        ) {
-
-            shooterState = "OVERSPEED";
-
-        } else if (readyToFeed) {
-
-            shooterState = "READY";
-
-        } else if (
-                measuredRpm < targetRpm - SHOOTER_RPM_TOLERANCE
-        ) {
-
-            shooterState = "RECOVERING / SPINNING UP";
-
-        } else {
-
-            shooterState = "STABILIZING";
-        }
-
-        // =================================
-        // INTAKE AND TRANSFER
-        // =================================
-
-        int intakeDirection = 0;
-
-        transferDirection = 0;
-
-        // Intake and transfer controls
         if (gamepad2.left_trigger > 0.1) {
-
-            intakeDirection = -1;
-
-            transferDirection = -1;
-
+            intakeRPM = -INTAKE_RPM;
         } else if (gamepad2.left_bumper) {
-
-            intakeDirection = 1;
-
-            transferDirection = 1;
+            intakeRPM = INTAKE_RPM;
         }
 
-        // Manual feed and reverse
-        if (gamepad2.b) {
-
-            transferDirection = -1;
-
-        } else if (gamepad2.x) {
-
-            transferDirection = 1;
-        }
-
-        // =================================
-        // AUTOMATIC FEED PROTECTION
-        // =================================
-
-        feedBlocked =
-                gamepad2.b &&
-                        shooting &&
-                        !readyToFeed;
-
-        // Pause forward feeding when RPM is recovering
-        if (feedBlocked) {
-
-            transferDirection = 0;
-        }
-
-        // Run intake
         intakeMotor.setVelocity(
-                rpmToTicksPerSec(
-                        intakeDirection * INTAKE_RPM,
-                        INTAKE_TICKS_PER_REV
-                )
+                rpmToTicks(intakeRPM, INTAKE_TICKS_PER_REV)
         );
 
-        // Run transfer
-        transferMotor.setPower(
-                transferDirection * TRANSFER_POWER
-        );
-
-        // =================================
-        // FLOWER SERVO
-        // =====================================
+        // ---------- FLOWER SERVO ----------
 
         if (gamepad2.y && !lastY) {
-
             flowerDown = !flowerDown;
         }
 
@@ -399,62 +392,42 @@ public class Teleop_better_shooter extends OpMode {
 
         flowerServo.setPosition(flowerAngle / 180.0);
 
-        // =================================
-        // DASHBOARD TELEMETRY
-        // =================================
+        // ---------- TELEMETRY ----------
 
-        // Update dashboard at 10 Hz
-        if (telemetryTimer.milliseconds() >= 100) {
+        telemetry.addData("Target RPM", targetRPM);
+        telemetry.addData("Actual RPM", "%.0f", measuredRPM);
 
-            telemetryTimer.reset();
+        telemetry.addData(
+                "RPM below target",
+                "%.0f",
+                SHOOTER_RPM - measuredRPM
+        );
 
-            telemetry.addData("========== SHOOTER ==========", "");
+        telemetry.addData("Shot drop threshold", SHOT_RPM_DROP_THRESHOLD);
+        telemetry.addData("Shooter ready", atSpeed);
 
-            telemetry.addData("Shooter State", shooterState);
+        telemetry.addData("Burst active", burstActive);
+        telemetry.addData("Feed started", feedStarted);
+        telemetry.addData("Detector armed", shotDetectionArmed);
 
-            telemetry.addData("Target RPM", "%.0f", targetRpm);
+        telemetry.addData(
+                "Shots detected",
+                ballsShot + "/" + BALLS_TO_SHOOT
+        );
 
-            telemetry.addData("Actual RPM", "%.0f", measuredRpm);
+        telemetry.addData("Status", burstStatus);
+        telemetry.addData("Transfer power", transferPower);
 
-            telemetry.addData("RPM Error", "%.0f", rpmError);
+        telemetry.addData("Flower", flowerDown ? "DOWN" : "UP");
 
-            telemetry.addData("Within Tolerance", withinTolerance);
+        telemetry.update();
+    }
 
-            telemetry.addData("Ready To Feed", readyToFeed);
+    @Override
+    public void stop() {
 
-            telemetry.addData(
-                    "Stable Time (ms)",
-                    "%.0f",
-                    speedStableTimer.milliseconds()
-            );
-
-            telemetry.addData(
-                    "Feed Blocked",
-                    feedBlocked
-            );
-
-            telemetry.addData("========== TRANSFER ==========", "");
-
-            telemetry.addData(
-                    "Transfer",
-                    transferDirection > 0 ? "REVERSE" :
-                            transferDirection < 0 ? "FORWARD" : "STOPPED"
-            );
-
-            telemetry.addData(
-                    "Intake",
-                    intakeDirection == 0 ? "OFF" :
-                            intakeDirection > 0 ? "FORWARD" : "REVERSE"
-            );
-
-            telemetry.addData("========== FLOWER ==========", "");
-
-            telemetry.addData(
-                    "Flower",
-                    flowerDown ? "DOWN" : "UP"
-            );
-
-            telemetry.update();
-        }
+        shooterMotor.setVelocity(0);
+        intakeMotor.setPower(0);
+        transferMotor.setPower(0);
     }
 }
