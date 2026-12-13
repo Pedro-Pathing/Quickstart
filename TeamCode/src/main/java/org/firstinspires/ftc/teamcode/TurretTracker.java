@@ -56,6 +56,12 @@ public class TurretTracker {
     // Pinpoint + Limelight fusion defaults
     public static final double DEFAULT_HEADING_FF = 0.0012;        // power per deg/sec of chassis rotation
     public static final double DEFAULT_PINPOINT_OFFSET_ALPHA = 0.20;
+    // Limelight frames are stale by the time they are processed. While the chassis rotates faster
+    // than this, aim with Pinpoint (zero latency, corrected by the learned offset) instead of vision,
+    // and don't learn the offset from the stale frames.
+    public static final double DEFAULT_FAST_TURN_DEG_PER_SEC = 40.0;
+    // Low-pass on the chassis angular velocity (1.0 = no filtering)
+    public static final double DEFAULT_HEADING_VEL_FILTER_ALPHA = 0.4;
     public static final double DEFAULT_MAX_PINPOINT_OFFSET_DEG = 25.0;
 
     // MelonBotics absolute encoder defaults (encoder gear : turret gear = 1 : 2.75)
@@ -74,7 +80,7 @@ public class TurretTracker {
     public static final double DEFAULT_DEADBAND_DEG = 1.0;
     public static final double DEFAULT_MIN_POWER = 0.08;
     public static final double DEFAULT_MAX_POWER = 0.55;
-    public static final double DEFAULT_MAX_ACCEL_PER_SEC = 2.0;
+    public static final double DEFAULT_MAX_ACCEL_PER_SEC = 4.0;
     public static final double DEFAULT_BEARING_FILTER_ALPHA = 0.65;
     public static final double DEFAULT_STATIC_OFFSET_DEG = 0.0;
 
@@ -509,7 +515,8 @@ public class TurretTracker {
             lastRobotHeadingDeg = headingDeg;
             if (!Double.isNaN(prevRobotHeadingDeg)) {
                 double dHeadingDeg = LimelightVision.normalizeAngleDeg(headingDeg - prevRobotHeadingDeg);
-                chassisHeadingVelDegPerSec = dHeadingDeg / dtSec;
+                double rawVel = dHeadingDeg / dtSec;
+                chassisHeadingVelDegPerSec += DEFAULT_HEADING_VEL_FILTER_ALPHA * (rawVel - chassisHeadingVelDegPerSec);
             } else {
                 chassisHeadingVelDegPerSec = 0.0;
             }
@@ -541,8 +548,15 @@ public class TurretTracker {
                 targetTurretAngleDeg = Math.max(-turretLimitDeg,
                         Math.min(turretLimitDeg, hiveAngleRelRobotDeg));
             }
-            // Cross-check Limelight against Pinpoint and gently calibrate Pinpoint angular bias
-            if (hasPinpointPose && !Double.isNaN(hiveAngleRelRobotDeg) && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
+            boolean turningFast = hasPinpointPose
+                    && Math.abs(chassisHeadingVelDegPerSec) > DEFAULT_FAST_TURN_DEG_PER_SEC;
+            if (turningFast && encoderConnected && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
+                // Vision is stale while turning fast: aim from Pinpoint + learned offset instead
+                aimErrorDeg = computePinpointTurnErrorDeg(
+                        turretAngleDeg, pinpointHiveAngleRelRobotDeg, pinpointAngleOffsetDeg, turretLimitDeg);
+                visionPinpointDiffDeg = Double.NaN;
+            } else if (hasPinpointPose && !Double.isNaN(hiveAngleRelRobotDeg) && !Double.isNaN(pinpointHiveAngleRelRobotDeg)) {
+                // Cross-check Limelight against Pinpoint and gently calibrate Pinpoint angular bias
                 visionPinpointDiffDeg = LimelightVision.normalizeAngleDeg(
                         hiveAngleRelRobotDeg - pinpointHiveAngleRelRobotDeg);
                 pinpointAngleOffsetDeg = updatePinpointOffsetDeg(
