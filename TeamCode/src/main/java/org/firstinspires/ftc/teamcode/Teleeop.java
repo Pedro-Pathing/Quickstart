@@ -13,7 +13,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
-
+import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -23,13 +23,14 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * Gamepad 1: left stick = drive, right stick X = turn, OPTIONS = re-zero field-centric heading.
  * Gamepad 2:
  *   RT (hold)   shooter at SHOOTER_RPM. While held: B = feed, X = back out.
+ *               Holding B slowly raises the speed so later balls don't fall short.
  *   LB          intake + transfer in (shooter slowly backwards)
  *   LT          intake + transfer out (shooter slowly backwards)
  *   B / X       intake + transfer forward / reverse
  *   RB          shooter slowly backwards
  *   Y (press)   toggle flower servo up/down
  *
- * SHOOTER_RPM is live-editable in FTC Dashboard (192.168.43.1:8080/dash, Config tab -> Teleeop).
+ * SHOOTER_RPM, BOOST_PER_SECOND and MAX_BOOST are live-editable in FTC Dashboard.
  * Dashboard edits last until the robot app restarts; change the default here to keep it.
  */
 @Config
@@ -39,11 +40,13 @@ public class Teleeop extends OpMode {
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
     // Not final so FTC Dashboard can change it. The FlowerPath autos read it too.
-    public static double SHOOTER_RPM = 4000;
+    public static double SHOOTER_RPM = 3700;
+    public static double BOOST_PER_SECOND = 250
+            ; // RPM added per second of feeding
+    public static double MAX_BOOST = 500;        // most it can add
     static final double SHOOTER_REVERSE_RPM = 250;
     static final double SHOOTER_RPM_TOLERANCE = 150;
-    // All zeros = not tuned yet, keep the hub's default velocity PIDF. Paste FlywheelTuner output here.
-    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(0.0, 0.0, 0.0, 0.0);
+    static final PIDFCoefficients SHOOTER_PIDF = new PIDFCoefficients(12.5, 0.0, 1.0, 12.22);
 
     // Intake and transfer
     static final double INTAKE_TICKS_PER_REV = 300;
@@ -60,6 +63,8 @@ public class Teleeop extends OpMode {
     private DcMotor transferMotor;
     private Servo flowerServo;
 
+    private final ElapsedTime loopTimer = new ElapsedTime();
+    private double boost = 0;
     private boolean flowerDown = false;
     private boolean lastY = false;
 
@@ -90,7 +95,7 @@ public class Teleeop extends OpMode {
 
         transferMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
-        shooterMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        //shooterMotor.setDirection(DcMotorSimple.Direction.REVERSE);
         shooterMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         if (pidfTuned()) {
             shooterMotor.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, SHOOTER_PIDF);
@@ -103,6 +108,7 @@ public class Teleeop extends OpMode {
         follower.setPose(new Pose(0, 0, 0));
         follower.update();
         flowerServo.setPosition(FLOWER_UP_ANGLE / 180.0);
+        loopTimer.reset();
     }
 
     @Override
@@ -115,7 +121,7 @@ public class Teleeop extends OpMode {
         }
 
         follower.manual(ManualDrive.fieldCentric(
-                -gamepad1.left_stick_y,
+                gamepad1.left_stick_y,
                 -gamepad1.left_stick_x,
                 gamepad1.right_stick_x,
                 follower.pose().heading()));
@@ -124,16 +130,25 @@ public class Teleeop extends OpMode {
         // ---------- Shooter (gamepad 2) ----------
         boolean shooting = gamepad2.right_trigger_pressed;
         double measuredRpm = shooterMotor.getVelocity() * 60.0 / SHOOTER_TICKS_PER_REV;
-        // Readout only; it does not block feeding
-        boolean atSpeed = shooting && measuredRpm >= SHOOTER_RPM - SHOOTER_RPM_TOLERANCE;
+
+        // Ramp the speed up while feeding; releasing the trigger resets it
+        double dt = loopTimer.seconds();
+        loopTimer.reset();
+        if (!shooting) {
+            boost = 0;
+        } else if (gamepad2.b) {
+            boost = Math.min(MAX_BOOST, boost + BOOST_PER_SECOND * dt);
+        }
 
         double shooterRpm = 0;
         if (shooting) {
-            shooterRpm = SHOOTER_RPM;
+            shooterRpm = SHOOTER_RPM + boost;
         } else if (gamepad2.left_bumper || gamepad2.left_trigger_pressed || gamepad2.right_bumper) {
             shooterRpm = -SHOOTER_REVERSE_RPM;
         }
         shooterMotor.setVelocity(rpmToTicksPerSec(shooterRpm, SHOOTER_TICKS_PER_REV));
+        // Readout only; it does not block feeding
+        boolean atSpeed = shooting && measuredRpm >= shooterRpm - SHOOTER_RPM_TOLERANCE;
 
         // ---------- Intake and transfer (gamepad 2) ----------
         int direction = 0; // 1 = in/forward, -1 = out/reverse
@@ -159,14 +174,9 @@ public class Teleeop extends OpMode {
         double flowerAngle = flowerDown ? FLOWER_DOWN_ANGLE : FLOWER_UP_ANGLE;
         flowerServo.setPosition(flowerAngle / 180.0);
 
-        // Diagnostics: SHOOTER_RPM is the Dashboard value. If "Shooter RPM" doesn't follow it but
-        // the intakeMotor line does, the shooter is really plugged into the "intakeMotor" port.
-        telemetry.addData("SHOOTER_RPM (Dashboard)", "%.0f", SHOOTER_RPM);
-        telemetry.addData("Shooter RPM", "%.0f / %.0f", measuredRpm, shooterRpm);
-        telemetry.addData("shooterMotor ticks/s", "%.0f (power %.2f)",
-                shooterMotor.getVelocity(), shooterMotor.getPower());
-        telemetry.addData("intakeMotor ticks/s", "%.0f (power %.2f)",
-                intakeMotor.getVelocity(), intakeMotor.getPower());
+        telemetry.addData("Target RPM", shooterRpm);
+        telemetry.addData("Actual RPM", measuredRpm);
+        telemetry.addData("Boost", "%.0f", boost);
         telemetry.addData("At speed", atSpeed ? "YES" : "no");
         telemetry.addData("Intake/transfer", direction > 0 ? "IN" : direction < 0 ? "OUT" : "off");
         telemetry.addData("Flower", flowerDown ? "DOWN (%.0f°)" : "UP (%.0f°)", flowerAngle);
