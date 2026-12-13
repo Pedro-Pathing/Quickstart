@@ -159,7 +159,14 @@ public class Teleeop extends OpMode {
         double flowerAngle = flowerDown ? FLOWER_DOWN_ANGLE : FLOWER_UP_ANGLE;
         flowerServo.setPosition(flowerAngle / 180.0);
 
+        // Diagnostics: SHOOTER_RPM is the Dashboard value. If "Shooter RPM" doesn't follow it but
+        // the intakeMotor line does, the shooter is really plugged into the "intakeMotor" port.
+        telemetry.addData("SHOOTER_RPM (Dashboard)", "%.0f", SHOOTER_RPM);
         telemetry.addData("Shooter RPM", "%.0f / %.0f", measuredRpm, shooterRpm);
+        telemetry.addData("shooterMotor ticks/s", "%.0f (power %.2f)",
+                shooterMotor.getVelocity(), shooterMotor.getPower());
+        telemetry.addData("intakeMotor ticks/s", "%.0f (power %.2f)",
+                intakeMotor.getVelocity(), intakeMotor.getPower());
         telemetry.addData("At speed", atSpeed ? "YES" : "no");
         telemetry.addData("Intake/transfer", direction > 0 ? "IN" : direction < 0 ? "OUT" : "off");
         telemetry.addData("Flower", flowerDown ? "DOWN (%.0f°)" : "UP (%.0f°)", flowerAngle);
