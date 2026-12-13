@@ -137,8 +137,9 @@ public class TurretTrackerTeleop extends OpMode {
         robot = new Robot(hardwareMap, telemetry);
         tracker = new TurretTracker(robot);
         // Synthesize Pinpoint (always points at default goal coords) + Limelight (locks onto AprilTag):
-        // Strict ±175° soft / ±180° hard (360° max) limit relative to original initialized position; manual pipeline buttons only.
-        tracker.setAutoFieldHalfSwitchEnabled(false);
+        // Auto-switches between same-alliance hive pipelines across X = 72" (RED: 0<->4, BLUE: 2<->3),
+        // while Cross/Square/Triangle/Circle still allow direct manual pipeline selection anytime.
+        tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
         tracker.setPinpointFallbackEnabled(pinpointLocalizer != null);
         tracker.setTurretLimitDeg(TurretTracker.DEFAULT_TURRET_LIMIT_DEG);
         tracker.zeroTurretEncoder();
@@ -185,7 +186,7 @@ public class TurretTrackerTeleop extends OpMode {
         robot.cargoTracker.resetPowerMonitor();
         tracker.cancelReturnToZero();
         // Keep the original 0° starting position captured during init() (do not re-zero here)
-        tracker.setAutoFieldHalfSwitchEnabled(false);
+        tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
         tracker.setPinpointFallbackEnabled(pinpointLocalizer != null);
         applySelectedHiveTarget();
     }
@@ -264,14 +265,12 @@ public class TurretTrackerTeleop extends OpMode {
     }
 
     private String getActiveHiveLabel() {
-        if (blueAllianceSelected) {
-            return secondaryHiveSelected
-                    ? "BLUE HIVE 2 (Pipe " + Robot.PIPELINE_ID_BLUE_2 + ")"
-                    : "BLUE HIVE 1 (Pipe " + Robot.PIPELINE_ID_BLUE + ")";
-        }
-        return secondaryHiveSelected
-                ? "RED HIVE 2 (Pipe " + Robot.PIPELINE_ID_RED_2 + ")"
-                : "RED HIVE 1 (Pipe " + Robot.PIPELINE_ID_RED + ")";
+        int pipe = (tracker != null) ? tracker.getPipelineIndex() : (blueAllianceSelected ? Robot.PIPELINE_ID_BLUE : Robot.PIPELINE_ID_RED);
+        if (pipe == Robot.PIPELINE_ID_RED) return "RED Hive 1 (Pipe 0, X<72)";
+        if (pipe == Robot.PIPELINE_ID_RED_2) return "RED Hive 2 (Pipe 4, X>72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE) return "BLUE Hive 1 (Pipe 2, X<72)";
+        if (pipe == Robot.PIPELINE_ID_BLUE_2) return "BLUE Hive 2 (Pipe 3, X>72)";
+        return (blueAllianceSelected ? "BLUE" : "RED") + " (Pipe " + pipe + ")";
     }
 
     /**

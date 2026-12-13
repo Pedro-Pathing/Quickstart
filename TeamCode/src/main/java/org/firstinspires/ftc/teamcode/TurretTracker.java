@@ -363,8 +363,8 @@ public class TurretTracker {
     // ── Field-Half & Alliance Pipeline Controls ───────────────────
 
     /**
-     * Selects the alliance / field half and immediately switches the Limelight pipeline
-     * (BLUE -> Pipeline 2, RED -> Pipeline 0).
+     * Selects the alliance and immediately switches the Limelight to that alliance's starting
+     * half pipeline (RED on X &lt; 72" -> Pipeline 0; BLUE on X &gt;= 72" -> Pipeline 3).
      */
     public void setAlliance(String alliance) {
         if ("BLUE".equalsIgnoreCase(alliance)) {
@@ -377,30 +377,55 @@ public class TurretTracker {
     }
 
     /**
-     * Switches the active field half and commands the Limelight to that side's AprilTag pipeline.
+     * Switches the active field half (X &lt; 72" vs X &gt;= 72") while keeping the SAME alliance:
+     * <ul>
+     *   <li><b>RED</b>: X &lt; 72" -&gt; Pipeline 0, X &gt;= 72" -&gt; Pipeline 4</li>
+     *   <li><b>BLUE</b>: X &lt; 72" -&gt; Pipeline 2, X &gt;= 72" -&gt; Pipeline 3</li>
+     * </ul>
      */
     public void setFieldHalf(FieldHalf half) {
         if (half == null) {
             return;
         }
         this.activeFieldHalf = half;
-        int desiredPipe = (half == FieldHalf.BLUE_SIDE) ? blueSidePipelineIndex : redSidePipelineIndex;
-        this.targetGoalX = (half == FieldHalf.BLUE_SIDE) ? blueGoalX : redGoalX;
-        this.targetGoalY = (half == FieldHalf.BLUE_SIDE) ? blueGoalY : redGoalY;
+        boolean isBlue = "BLUE".equalsIgnoreCase(this.alliance);
+        int desiredPipe = computePipelineForAllianceAndHalf(this.alliance, half);
+        if (isBlue) {
+            if (half == FieldHalf.BLUE_SIDE) {
+                this.targetGoalX = DEFAULT_BLUE_GOAL_2_X;
+                this.targetGoalY = DEFAULT_BLUE_GOAL_2_Y;
+            } else {
+                this.targetGoalX = blueGoalX;
+                this.targetGoalY = blueGoalY;
+            }
+        } else {
+            if (half == FieldHalf.BLUE_SIDE) {
+                this.targetGoalX = DEFAULT_RED_GOAL_2_X;
+                this.targetGoalY = DEFAULT_RED_GOAL_2_Y;
+            } else {
+                this.targetGoalX = redGoalX;
+                this.targetGoalY = redGoalY;
+            }
+        }
         this.pinpointAngleOffsetDeg = 0.0;
         this.hasPinpointBiasLock = false;
         limelightVision.configureTarget(desiredPipe, LimelightVision.ANY_TAG_ID);
     }
 
     /**
-     * Atomically selects a specific alliance hive: sets alliance/field half, switches the Limelight
-     * to {@code pipelineIndex} (accepting any AprilTag configured on that pipeline), updates the
-     * Pinpoint target hive coordinates, and resets controller/offset state.
+     * Atomically selects a specific alliance hive: sets alliance and field half corresponding to
+     * {@code pipelineIndex}, switches Limelight, updates Pinpoint target hive coordinates, and
+     * resets controller/offset state.
      */
     public void setHiveTarget(FieldHalf side, int pipelineIndex, double goalX, double goalY) {
         if (side != null) {
-            this.activeFieldHalf = side;
             this.alliance = (side == FieldHalf.BLUE_SIDE) ? "BLUE" : "RED";
+        }
+        // Align activeFieldHalf with the pipeline's field side (0/2 = X < 72", 4/3 = X >= 72")
+        if (pipelineIndex == Robot.PIPELINE_ID_RED_2 || pipelineIndex == Robot.PIPELINE_ID_BLUE_2) {
+            this.activeFieldHalf = FieldHalf.BLUE_SIDE;
+        } else {
+            this.activeFieldHalf = FieldHalf.RED_SIDE;
         }
         this.targetGoalX = goalX;
         this.targetGoalY = goalY;
@@ -955,6 +980,21 @@ public class TurretTracker {
      */
     public static double computeAimErrorDeg(double bearingDeg, double staticOffsetDeg) {
         return LimelightVision.computeTurretTurnAngleDeg(bearingDeg, staticOffsetDeg);
+    }
+
+    /**
+     * Maps {@code (alliance, fieldHalf)} to the exact same-alliance hive pipeline across X = 72":
+     * <ul>
+     *   <li>{@code X < 72"} ({@link FieldHalf#RED_SIDE}): RED -&gt; Pipe 0, BLUE -&gt; Pipe 2</li>
+     *   <li>{@code X >= 72"} ({@link FieldHalf#BLUE_SIDE}): RED -&gt; Pipe 4, BLUE -&gt; Pipe 3</li>
+     * </ul>
+     */
+    public static int computePipelineForAllianceAndHalf(String alliance, FieldHalf half) {
+        boolean isBlue = "BLUE".equalsIgnoreCase(alliance);
+        if (half == FieldHalf.BLUE_SIDE) {
+            return isBlue ? Robot.PIPELINE_ID_BLUE_2 : Robot.PIPELINE_ID_RED_2;
+        }
+        return isBlue ? Robot.PIPELINE_ID_BLUE : Robot.PIPELINE_ID_RED;
     }
 
     /**

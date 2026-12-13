@@ -170,19 +170,32 @@ public class PowerAndTurretLogicTest {
         assertEquals(TurretTracker.FieldHalf.RED_SIDE,
                 TurretTracker.determineFieldHalf(68.0, TurretTracker.FieldHalf.BLUE_SIDE, 72.0, 3.0));
 
-        // Integration check on TurretTracker instance
+        // Integration check on TurretTracker instance: crossing X = 72" switches to SAME alliance's other hive
+        // RED: X < 72" -> Pipe 0, X > 72" -> Pipe 4
         TurretTracker tracker = new TurretTracker(null, null, null);
         tracker.setAlliance("RED");
         tracker.setAutoFieldHalfSwitchEnabled(true);
-        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex()); // Pipe 0
 
         tracker.updateFieldHalfFromRobotX(90.0);
+        assertEquals("RED", tracker.getAlliance());
         assertEquals(TurretTracker.FieldHalf.BLUE_SIDE, tracker.getActiveFieldHalf());
-        assertEquals(Robot.PIPELINE_ID_BLUE, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED_2, tracker.getPipelineIndex()); // Pipe 4
 
         tracker.updateFieldHalfFromRobotX(50.0);
+        assertEquals("RED", tracker.getAlliance());
         assertEquals(TurretTracker.FieldHalf.RED_SIDE, tracker.getActiveFieldHalf());
-        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex());
+        assertEquals(Robot.PIPELINE_ID_RED, tracker.getPipelineIndex()); // Pipe 0
+
+        // BLUE: X > 72" -> Pipe 3, X < 72" -> Pipe 2
+        tracker.setAlliance("BLUE");
+        assertEquals(Robot.PIPELINE_ID_BLUE_2, tracker.getPipelineIndex()); // Pipe 3
+        tracker.updateFieldHalfFromRobotX(50.0);
+        assertEquals("BLUE", tracker.getAlliance());
+        assertEquals(Robot.PIPELINE_ID_BLUE, tracker.getPipelineIndex()); // Pipe 2
+        tracker.updateFieldHalfFromRobotX(90.0);
+        assertEquals("BLUE", tracker.getAlliance());
+        assertEquals(Robot.PIPELINE_ID_BLUE_2, tracker.getPipelineIndex()); // Pipe 3
     }
 
     @Test
@@ -287,14 +300,14 @@ public class PowerAndTurretLogicTest {
 
         tracker.setAlliance("BLUE");
         assertEquals("BLUE", tracker.getAlliance());
-        assertEquals(2, tracker.getPipelineIndex());
+        assertEquals(3, tracker.getPipelineIndex()); // BLUE starts on X >= 72" -> Pipe 3
         assertEquals(LimelightVision.ANY_TAG_ID, tracker.getLimelightVision().getTargetTagId());
 
-        // Switch to secondary Blue hive (Pipe 3)
-        tracker.setHiveTarget(TurretTracker.FieldHalf.BLUE_SIDE, Robot.PIPELINE_ID_BLUE_2,
-                TurretTracker.DEFAULT_BLUE_GOAL_2_X, TurretTracker.DEFAULT_BLUE_GOAL_2_Y);
-        assertEquals(3, tracker.getPipelineIndex());
-        assertEquals(TurretTracker.DEFAULT_BLUE_GOAL_2_X, tracker.getTargetGoalX(), 1e-6);
+        // Direct select Blue hive 1 (Pipe 2, X < 72")
+        tracker.setHiveTarget(TurretTracker.FieldHalf.BLUE_SIDE, Robot.PIPELINE_ID_BLUE,
+                TurretTracker.DEFAULT_BLUE_GOAL_X, TurretTracker.DEFAULT_BLUE_GOAL_Y);
+        assertEquals(2, tracker.getPipelineIndex());
+        assertEquals(TurretTracker.DEFAULT_BLUE_GOAL_X, tracker.getTargetGoalX(), 1e-6);
 
         tracker.setAlliance("RED");
         assertEquals("RED", tracker.getAlliance());
