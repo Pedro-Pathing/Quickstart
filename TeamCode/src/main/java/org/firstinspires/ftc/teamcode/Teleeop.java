@@ -1,5 +1,8 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.follower.ManualDrive;
 import com.pedropathing.math.Pose;
@@ -25,13 +28,18 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   B / X       intake + transfer forward / reverse
  *   RB          shooter slowly backwards
  *   Y (press)   toggle flower servo up/down
+ *
+ * SHOOTER_RPM is live-editable in FTC Dashboard (192.168.43.1:8080/dash, Config tab -> Teleeop).
+ * Dashboard edits last until the robot app restarts; change the default here to keep it.
  */
+@Config
 @TeleOp(name = "teleeop", group = "Teleop")
 public class Teleeop extends OpMode {
 
     // Shooter (flywheel)
     static final double SHOOTER_TICKS_PER_REV = 28.0;
-    static final double SHOOTER_RPM = 4000;
+    // Not final so FTC Dashboard can change it. The FlowerPath autos read it too.
+    public static double SHOOTER_RPM = 4000;
     static final double SHOOTER_REVERSE_RPM = 250;
     static final double SHOOTER_RPM_TOLERANCE = 150;
     // All zeros = not tuned yet, keep the hub's default velocity PIDF. Paste FlywheelTuner output here.
@@ -66,6 +74,9 @@ public class Teleeop extends OpMode {
 
     @Override
     public void init() {
+        // Telemetry goes to both the Driver Station and FTC Dashboard
+        telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+
         follower = Constants.create(hardwareMap);
 
         shooterMotor = hardwareMap.get(DcMotorEx.class, "shooterMotor");
