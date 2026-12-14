@@ -5,10 +5,7 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
-import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -25,7 +22,10 @@ public class RobotTeleop extends OpMode {
 
     private Follower follower;
     private Robot robot;
+    private TeleOpPowerMonitor powerMonitor;
 
+    // Enable for diagnostic drives to save a CSV in FIRST/data/power-logs.
+    private static final boolean ENABLE_POWER_LOGGING = false;
     private static final double DEAD_ZONE = 0.1;
     private static final double FLOWER_UP_POSITION = 0.1;
     private static final double FLOWER_DOWN_POSITION = 0.58;
@@ -34,10 +34,6 @@ public class RobotTeleop extends OpMode {
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
     private Servo flowerServo;
-    private DcMotorEx leftFrontMotor;
-    private DcMotorEx rightFrontMotor;
-    private DcMotorEx leftRearMotor;
-    private DcMotorEx rightRearMotor;
 
     @Override
     public void init() {
@@ -58,10 +54,9 @@ public class RobotTeleop extends OpMode {
         robot = new Robot(hardwareMap, telemetry);
         flowerServo = hardwareMap.get(Servo.class, "flowerServo");
         flowerServo.setPosition(FLOWER_UP_POSITION);
-        leftFrontMotor = hardwareMap.tryGet(DcMotorEx.class, "leftFront");
-        rightFrontMotor = hardwareMap.tryGet(DcMotorEx.class, "rightFront");
-        leftRearMotor = hardwareMap.tryGet(DcMotorEx.class, "leftRear");
-        rightRearMotor = hardwareMap.tryGet(DcMotorEx.class, "rightRear");
+        if (ENABLE_POWER_LOGGING) {
+            powerMonitor = new TeleOpPowerMonitor(hardwareMap);
+        }
 
         telemetry.addLine("RobotTeleop Initialized - Pedro Pathing 3");
         telemetry.addData("Alliance", Robot.currentAlliance);
@@ -72,6 +67,7 @@ public class RobotTeleop extends OpMode {
     public void start() {
         timer.reset();
         robot.cargoTracker.resetPowerMonitor();
+        if (powerMonitor != null) powerMonitor.start();
     }
 
     @Override
@@ -207,11 +203,16 @@ public class RobotTeleop extends OpMode {
         robot.shooter.shooterLightUpdate();
         robot.cargoTracker.addTelemetry(telemetry);
         telemetry.addData("Alliance", Robot.currentAlliance);
-        telemetry.addData("Shooter Target RPM", robot.shooter.getCurrentRPM());
-        telemetry.addData("Shooter Current RPM", "%.1f", robot.shooter.shooterMotor.getVelocity());
+        int shooterTarget = robot.shooter.getCurrentRPM();
+        double shooterVelocity = robot.shooter.shooterMotor.getVelocity();
+        telemetry.addData("Shooter Target RPM", shooterTarget);
+        telemetry.addData("Shooter Current RPM", "%.1f", shooterVelocity);
         telemetry.addData("Shooter Ready", robot.shooter.reachedSpeed());
         telemetry.addData("RPM Trim", "G2 L-stick: -10 | R-stick: +10");
-        addMotorElectricalTelemetry();
+        if (powerMonitor != null) {
+            powerMonitor.sample(shooterTarget, shooterVelocity);
+            telemetry.addData("Power log", powerMonitor.status());
+        }
         telemetry.addData("Flower Arm", "%.2f", flowerServo.getPosition());
         telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
         telemetry.addData("Rapid Fire Active", isRapidFireOn);
@@ -222,56 +223,16 @@ public class RobotTeleop extends OpMode {
         telemetry.update();
     }
 
-    private void addMotorElectricalTelemetry() {
-        double hubVoltage = getHubVoltage();
-        double totalCurrent = 0.0;
-
-        telemetry.addData("Hub Supply", "%.2f V", hubVoltage);
-        totalCurrent += addMotorCurrent("Drive LF", leftFrontMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Drive RF", rightFrontMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Drive LR", leftRearMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Drive RR", rightRearMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Intake", robot.intake.intakeMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Turret", robot.turret.turretMotor, hubVoltage);
-        totalCurrent += addMotorCurrent("Shooter", robot.shooter.shooterMotor, hubVoltage);
-        telemetry.addData("Motor Current Total", "%.2f A", totalCurrent);
-    }
-
-    private double addMotorCurrent(String label, DcMotorEx motor, double hubVoltage) {
-        if (motor == null) {
-            telemetry.addData(label, "motor not found");
-            return 0.0;
-        }
-        try {
-            double current = motor.getCurrent(CurrentUnit.AMPS);
-            double power = motor.getPower();
-            double estimatedVoltage = Math.abs(power) * hubVoltage;
-            telemetry.addData(label, "%.2f A | power %.2f | est. %.2f V",
-                    current, power, estimatedVoltage);
-            return current;
-        } catch (RuntimeException error) {
-            telemetry.addData(label, "current unavailable");
-            return 0.0;
-        }
-    }
-
-    private double getHubVoltage() {
-        double minimumVoltage = Double.POSITIVE_INFINITY;
-        for (VoltageSensor sensor : hardwareMap.voltageSensor) {
-            double voltage = sensor.getVoltage();
-            if (voltage > 0) {
-                minimumVoltage = Math.min(minimumVoltage, voltage);
-            }
-        }
-        return Double.isFinite(minimumVoltage) ? minimumVoltage : 0.0;
-    }
-
     @Override
     public void stop() {
-        robot.shooter.stopShoot();
-        robot.intake.stopIntake();
-        robot.turret.stop();
-        robot.cargoTracker.clear();
-        robot.gate.close();
+        try {
+            robot.shooter.stopShoot();
+            robot.intake.stopIntake();
+            robot.turret.stop();
+            robot.cargoTracker.clear();
+            robot.gate.close();
+        } finally {
+            if (powerMonitor != null) powerMonitor.stop();
+        }
     }
 }
