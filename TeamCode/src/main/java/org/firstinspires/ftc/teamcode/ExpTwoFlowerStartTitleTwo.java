@@ -61,7 +61,7 @@ public class ExpTwoFlowerStartTitleTwo extends LinearOpMode {
     public static final int LAUNCHER_MIN_VELOCITY = 1185;
     public static final int LAUNCHER_DROPOUT_VELOCITY = 1180;
     public static final double LAUNCHER_SPINUP_TIMEOUT_MS = 1500; // max wait for speed before feeding
-    public static final double SHOOT_FEED_MS = 2500;               // how long to feed balls per volley
+    public static final double SHOOT_FEED_MS = 3500;               // how long to feed balls per volley
     private boolean feeding = false;
 
     // Ramp Extension Servo Positions (0.0-1.0 of servo range).
