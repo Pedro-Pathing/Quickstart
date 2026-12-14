@@ -432,6 +432,7 @@ public class FlowerAuto extends LinearOpMode {
         schedule(autoRoutine(intake, parkArm, /*flowerIntake,*/ launcher));
 
         while (opModeIsActive()) {
+            OpModeStorage.autonomousEndPose = follower.pose();
 
             follower.update();
             Scheduler.execute();
@@ -446,7 +447,7 @@ public class FlowerAuto extends LinearOpMode {
             }
 
             telemetry.update();
-            OpModeStorage.autonomousEndPose = follower.pose();
+
             OpModeStorage.isRedAlliance = (selectedAlliance == Alliance.RED);
         }
         //OpModeStorage.autonomousEndPose = follower.pose();

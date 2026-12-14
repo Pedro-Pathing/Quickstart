@@ -15,4 +15,6 @@ public class ShooterConstants {
     public static double offset = 6;
     public static double cameraOffset = -3;
     public static double regressionOffset = 0;
+    public static double headingP = 1.3;
+    public static double exposureModifier = 0.01;
 }
