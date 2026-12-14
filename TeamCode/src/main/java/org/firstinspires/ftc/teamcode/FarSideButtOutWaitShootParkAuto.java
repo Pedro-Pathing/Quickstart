@@ -51,7 +51,7 @@ public class FarSideButtOutWaitShootParkAuto extends LinearOpMode {
     private VisionPortal visionPortal = null;
 
     // Launcher Constants
-    public static final int LAUNCHER_TARGET_VELOCITY = 1260; // 2678 RPM
+    public static final int LAUNCHER_TARGET_VELOCITY = 1200; // 2678 RPM
 
     // Pedro Pathing Pose Definitions
     private final PoseFactory poseFactory = PoseFactory.degrees();
@@ -199,7 +199,7 @@ public class FarSideButtOutWaitShootParkAuto extends LinearOpMode {
         try {
             launcher = hardwareMap.get(DcMotorEx.class, "launcher");
             launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
+            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(100, 0, 0, 12));
         } catch (Exception e) {
             launcher = null;
             telemetry.addData("Hardware Warning", "'launcher' missing from config");
@@ -291,10 +291,10 @@ public class FarSideButtOutWaitShootParkAuto extends LinearOpMode {
             if (batteryVoltageSensor != null) {
                 double restVoltage = batteryVoltageSensor.getVoltage();
                 if (restVoltage > 0) {
-                    double compensatedF = 13 * (13.0 / restVoltage);
+                    double compensatedF = 12 * (13.0 / restVoltage);
                     launcher.setPIDFCoefficients(
                             DcMotor.RunMode.RUN_USING_ENCODER,
-                            new PIDFCoefficients(40, 0, 0, compensatedF)
+                            new PIDFCoefficients(100, 0, 0, compensatedF)
                     );
                 }
             }
