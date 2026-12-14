@@ -89,7 +89,7 @@ public class Start2ndTitleTwoFlowers extends LinearOpMode {
     private final Pose start = poseFactory.of(34.5, 8.5, 270);
     private final Pose goToShootSpot = poseFactory.of(22.4037, 23, 225);
     private final Pose goToShootSpotControl1 = poseFactory.of(30.581, 19.378, 0);
-    private final Pose afterShotFlower1LineUpStart = poseFactory.of(22.4037, 23, 270);
+    private final Pose afterShotFlower1LineUpStart = poseFactory.of(22.4037, 23, 225);
     private final Pose afterShotFlower1LineUp = poseFactory.of(27.5385, 46.2946, 180);
     private final Pose afterDeployDriveIntoFlowerStart = poseFactory.of(27.5385, 46.2946, 180);
     private final Pose afterDeployDriveIntoFlower = poseFactory.of(9.3712, 46.3798, 180);
