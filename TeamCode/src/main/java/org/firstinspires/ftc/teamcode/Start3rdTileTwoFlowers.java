@@ -58,7 +58,7 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
     // Only feed a ball when the launcher is at speed (same values as the Chicken TeleOp).
     // Feeding starts at LAUNCHER_MIN_VELOCITY and pauses if speed drops below
     // LAUNCHER_DROPOUT_VELOCITY, so the flywheel recovers before the next ball.
-    public static final int LAUNCHER_MIN_VELOCITY = 1190;
+    public static final int LAUNCHER_MIN_VELOCITY = 1185;
     public static final int LAUNCHER_DROPOUT_VELOCITY = 1180;
     public static final double LAUNCHER_SPINUP_TIMEOUT_MS = 1500; // max wait for speed before feeding
     public static final double SHOOT_FEED_MS = 3000;               // how long to feed balls per volley
@@ -291,7 +291,7 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
         try {
             launcher = hardwareMap.get(DcMotorEx.class, "launcher");
             launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
+            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(100, 0, 0, 12));
         } catch (Exception e) {
             launcher = null;
             telemetry.addData("Hardware Warning", "'launcher' missing from config");
@@ -402,10 +402,10 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
             if (batteryVoltageSensor != null) {
                 double restVoltage = batteryVoltageSensor.getVoltage();
                 if (restVoltage > 0) {
-                    double compensatedF = 13 * (13.0 / restVoltage);
+                    double compensatedF = 12 * (13.0 / restVoltage);
                     launcher.setPIDFCoefficients(
                             DcMotor.RunMode.RUN_USING_ENCODER,
-                            new PIDFCoefficients(40, 0, 0, compensatedF)
+                            new PIDFCoefficients(100, 0, 0, compensatedF)
                     );
                 }
             }

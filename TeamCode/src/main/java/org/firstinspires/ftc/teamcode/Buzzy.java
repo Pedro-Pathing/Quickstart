@@ -86,7 +86,7 @@ public class Buzzy extends OpMode {
     // The gap between them stops the transfer from chattering on/off when the
     // flywheel hovers near a single threshold.
     public final int LAUNCHER_MIN_VELOCITY = 1185;//1305; // 2796 RPM
-    public final int LAUNCHER_DROPOUT_VELOCITY = 1170; //1290; // 2679 RPM
+    public final int LAUNCHER_DROPOUT_VELOCITY = 1180; //1290; // 2679 RPM
     private boolean launcherReady = false;
 
     // How far the right trigger must be pulled to count as "shoot"

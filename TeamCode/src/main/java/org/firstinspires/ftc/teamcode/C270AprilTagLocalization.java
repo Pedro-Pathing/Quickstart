@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -19,6 +20,7 @@ import java.util.List;
  * LinearOpMode for testing AprilTag localization using a Logitech C270 USB Webcam.
  * Detects tags (including Hive / Game AprilTags) and calculates estimated Robot Field Pose.
  */
+@Disabled
 @TeleOp(name = "C270 AprilTag Localization", group = "Vision")
 public class C270AprilTagLocalization extends LinearOpMode {
 

@@ -282,7 +282,7 @@ public class ExpTwoFlowerStartTitleTwo extends LinearOpMode {
         try {
             launcher = hardwareMap.get(DcMotorEx.class, "launcher");
             launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
+            launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(100, 0, 0, 12));
         } catch (Exception e) {
             launcher = null;
             telemetry.addData("Hardware Warning", "'launcher' missing from config");
@@ -393,10 +393,10 @@ public class ExpTwoFlowerStartTitleTwo extends LinearOpMode {
             if (batteryVoltageSensor != null) {
                 double restVoltage = batteryVoltageSensor.getVoltage();
                 if (restVoltage > 0) {
-                    double compensatedF = 12.5 * (13.0 / restVoltage);
+                    double compensatedF = 12 * (13.0 / restVoltage);
                     launcher.setPIDFCoefficients(
                             DcMotor.RunMode.RUN_USING_ENCODER,
-                            new PIDFCoefficients(45, 0, 0, compensatedF)
+                            new PIDFCoefficients(100, 0, 0, compensatedF)
                     );
                 }
             }

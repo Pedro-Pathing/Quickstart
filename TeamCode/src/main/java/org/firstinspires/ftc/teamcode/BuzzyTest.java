@@ -6,6 +6,7 @@ import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -38,6 +39,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  * Graph "Actual Velocity", "Target Velocity", "Min Velocity" and "Dropout Velocity" together in
  * the Dashboard to see how far each shot pulls the flywheel down and how long it takes to recover.
  */
+@Disabled
 @Config
 @TeleOp(name = "Shooter_Test", group = "Test")
 public class BuzzyTest extends LinearOpMode {

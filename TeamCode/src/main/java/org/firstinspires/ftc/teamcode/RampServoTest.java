@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
@@ -25,6 +26,7 @@ import com.qualcomm.robotcore.util.Range;
  *
  * All constants are tunable live from FTC Dashboard (http://192.168.43.1:8080/dash).
  */
+@Disabled
 @Config
 @TeleOp(name = "Ramp_Servo_Test", group = "Test")
 public class RampServoTest extends LinearOpMode {
