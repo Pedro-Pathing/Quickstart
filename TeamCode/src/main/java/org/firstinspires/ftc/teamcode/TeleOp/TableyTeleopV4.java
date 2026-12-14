@@ -448,6 +448,7 @@ public class TableyTeleopV4 extends LinearOpMode {
     private PIDController headingPID = new PIDController(ShooterConstants.headingP, 0.0, 0.0);
 
     private double offset = ShooterConstants.offset;
+    private double distanceToTarget;
     private boolean isRed;
 
     @Override
@@ -585,7 +586,7 @@ public class TableyTeleopV4 extends LinearOpMode {
                     double currentX = robotPose.x();
                     double currentY = robotPose.y();
 
-                    double distanceToTarget = Math.max(1e-3, Math.hypot(targetX - currentX, targetY - currentY));
+                    distanceToTarget = Math.max(1e-3, Math.hypot(targetX - currentX, targetY - currentY));
                     double baseAngle = Math.atan2(targetY - currentY, targetX - currentX);
                     double dynamicOffset = Math.atan2(offset, distanceToTarget);
 
@@ -651,6 +652,7 @@ public class TableyTeleopV4 extends LinearOpMode {
             telemetry.addData("Robot X", robotPose.x());
             telemetry.addData("Robot Y", robotPose.y());
             telemetry.addData("Robot Heading", Math.toDegrees(robotPose.heading()));
+            telemetry.addData("Distance to Target (pos based): ", distanceToTarget);
             new FormatBuilder(isOriented())
                     .addConditional(this::isOriented, new ColorModifier(HtmlColor.LIME_GREEN), new ColorModifier(HtmlColor.RED))
                     .italic()
