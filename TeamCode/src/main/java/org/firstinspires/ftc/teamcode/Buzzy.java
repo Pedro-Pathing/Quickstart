@@ -69,8 +69,8 @@ public class Buzzy extends OpMode {
     // Limelight hive aiming (hold left trigger). Turns toward the average of all visible AprilTags;
     // the driver keeps control of translation with the left stick.
     private Limelight3A limelight = null;
-    public static final double AIM_KP = 0.02;          // turn power per degree of tx error
-    public static final double AIM_MAX_TURN = 0.5;     // cap on auto-turn power
+    public static final double AIM_KP = 0.025;          // turn power per degree of tx error
+    public static final double AIM_MAX_TURN = 0.7;     // cap on auto-turn power
     public static final double AIM_TOLERANCE_DEG = 1.0; // stop turning when this close
     private Double lastHiveTx = null;                  // for telemetry
 
@@ -79,14 +79,14 @@ public class Buzzy extends OpMode {
     // Velocity Conversion Formulas (for 28 ticks/rev motor):
     // Target Velocity (ticks/sec) = (RPM * TicksPerRev) / 60  ==>  RPM * (28 / 60) == RPM * 0.4667
     // RPM = (Target Velocity * 60) / TicksPerRev              ==>  Velocity * (60 / 28) == Velocity * 2.1429
-    public final int LAUNCHER_TARGET_VELOCITY =  1260; // 1325; //2678 RPM
+    public final int LAUNCHER_TARGET_VELOCITY =  1200; // 1325; //2678 RPM
     // Hysteresis band for "ready to launch":
     //  - becomes ready once velocity reaches LAUNCHER_MIN_VELOCITY
     //  - stays ready until velocity drops below LAUNCHER_DROPOUT_VELOCITY
     // The gap between them stops the transfer from chattering on/off when the
     // flywheel hovers near a single threshold.
-    public final int LAUNCHER_MIN_VELOCITY = 1245;//1305; // 2796 RPM
-    public final int LAUNCHER_DROPOUT_VELOCITY = 1230; //1290; // 2679 RPM
+    public final int LAUNCHER_MIN_VELOCITY = 1185;//1305; // 2796 RPM
+    public final int LAUNCHER_DROPOUT_VELOCITY = 1170; //1290; // 2679 RPM
     private boolean launcherReady = false;
 
     // How far the right trigger must be pulled to count as "shoot"
@@ -142,7 +142,7 @@ public class Buzzy extends OpMode {
         transferMotor.setZeroPowerBehavior(BRAKE);
 
         launcher.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(40, 0, 0, 12.5));
+        launcher.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(90, 0, 0, 12));
 
         leftIntakeServo.setPower(0);
         rightIntakeServo.setPower(0);
@@ -398,12 +398,12 @@ public class Buzzy extends OpMode {
             double restVoltage = batteryVoltageSensor.getVoltage();
             if (restVoltage > 0) {
                 double nominalVoltage = 13.0; // Standard nominal FTC battery voltage
-                double baseF = 13;
+                double baseF = 12;
                 double compensatedF = baseF * (nominalVoltage / restVoltage);
 
                 launcher.setPIDFCoefficients(
                     DcMotor.RunMode.RUN_USING_ENCODER, 
-                    new PIDFCoefficients(40, 0, 0, compensatedF)
+                    new PIDFCoefficients(90, 0, 0, compensatedF)
                 );
             }
         }
