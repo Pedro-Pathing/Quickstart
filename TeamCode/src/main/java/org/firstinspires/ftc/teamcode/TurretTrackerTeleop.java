@@ -7,7 +7,6 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import java.util.Locale;
@@ -63,8 +62,6 @@ public class TurretTrackerTeleop extends OpMode {
 
     // ------------------ DRIVE / MISC ------------------
     private static final double DEAD_ZONE = 0.1;
-    private static final double FLOWER_UP_POSITION = 0.1;
-    private static final double FLOWER_DOWN_POSITION = 0.58;
 
     private Timer shootIntervalTimer;
     private Drivetrain drivetrain;
@@ -72,7 +69,7 @@ public class TurretTrackerTeleop extends OpMode {
     private boolean inheritedAutoPose = false;
     private Robot robot;
     private TurretTracker tracker;
-    private Servo flowerServo;
+    private FlowerArm flowerArm;
 
     // Limelight tracking starts ON; flywheel auto-RPM starts OFF for safety.
     private boolean autoTrackEnabled = true;
@@ -146,12 +143,7 @@ public class TurretTrackerTeleop extends OpMode {
         applySelectedHiveTarget();
         tracker.start();
 
-        try {
-            flowerServo = hardwareMap.get(Servo.class, "flowerServo");
-            flowerServo.setPosition(FLOWER_UP_POSITION);
-        } catch (Exception e) {
-            flowerServo = null;
-        }
+        flowerArm = FlowerArm.tryCreate(hardwareMap);
 
         showPipelineTelemetry();
     }
@@ -351,11 +343,9 @@ public class TurretTrackerTeleop extends OpMode {
         robot.cargoTracker.addTelemetry(telemetry);
         telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
                 robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
-        if (flowerServo != null) {
-            telemetry.addData("Flower Arm", "%.2f", flowerServo.getPosition());
-        }
         telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
         */
+        if (flowerArm != null) flowerArm.addTelemetry(telemetry);
         telemetry.update();
     }
 
@@ -455,12 +445,13 @@ public class TurretTrackerTeleop extends OpMode {
         }
 
         // ------------------ FLOWER ARM ------------------
-        if (flowerServo != null) {
+        if (flowerArm != null) {
             if (gamepad2.dpad_up) {
-                flowerServo.setPosition(FLOWER_UP_POSITION);
+                flowerArm.raise();
             } else if (gamepad2.dpad_down) {
-                flowerServo.setPosition(FLOWER_DOWN_POSITION);
+                flowerArm.lower();
             }
+            flowerArm.update();
         }
 
         // ------------------ SHOOTER MANUAL PRESETS (OVERRIDE AUTO-RPM) ------------------
@@ -506,6 +497,9 @@ public class TurretTrackerTeleop extends OpMode {
 
     @Override
     public void stop() {
+        try {
+            if (flowerArm != null) flowerArm.stop();
+        } catch (Exception ignored) {}
         Robot.lastKnownPose = null;
         try {
             if (drivetrain != null) {

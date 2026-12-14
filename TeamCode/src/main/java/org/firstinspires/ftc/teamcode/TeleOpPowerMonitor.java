@@ -37,10 +37,13 @@ final class TeleOpPowerMonitor {
     private long nextSampleNs;
     private int rowsSinceFlush;
 
-    TeleOpPowerMonitor(HardwareMap hardwareMap) {
+    TeleOpPowerMonitor(HardwareMap hardwareMap, FlowerArm flowerArm) {
+        Servo gateServo = hardwareMap.tryGet(Servo.class, "gateServo");
         control = new Hub(hardwareMap, "control", 173, "gateServo",
+                gateServo == null ? null : gateServo::getPosition,
                 "leftFront", "rightFront", "leftRear", "rightRear");
-        expansion = new Hub(hardwareMap, "expansion", 5, "flowerServo",
+        expansion = new Hub(hardwareMap, "expansion", 5, FlowerArm.SERVO_NAME,
+                flowerArm::getPosition,
                 "intakeMotor", "turretMotor", "shooterMotor");
     }
 
@@ -139,11 +142,12 @@ final class TeleOpPowerMonitor {
         private final String prefix;
         private final LynxModule module;
         private final String servoName;
-        private final Servo servo;
+        private final DoubleSupplier servoPosition;
         private final String[] motorNames;
         private final DcMotorEx[] motors;
 
-        Hub(HardwareMap map, String prefix, int address, String servoName, String... motorNames) {
+        Hub(HardwareMap map, String prefix, int address, String servoName,
+            DoubleSupplier servoPosition, String... motorNames) {
             this.prefix = prefix;
             LynxModule found = null;
             for (LynxModule candidate : map.getAll(LynxModule.class)) {
@@ -155,7 +159,7 @@ final class TeleOpPowerMonitor {
             module = found;
             if (module == null) RobotLog.ww(TAG, "Hub %s (address %d) unavailable", prefix, address);
             this.servoName = servoName;
-            servo = map.tryGet(Servo.class, servoName);
+            this.servoPosition = servoPosition;
             this.motorNames = motorNames;
             motors = new DcMotorEx[motorNames.length];
             for (int i = 0; i < motorNames.length; i++) {
@@ -185,7 +189,7 @@ final class TeleOpPowerMonitor {
             append(row, amps);
             append(row, watts);
             append(row, readServoRailAmps());
-            append(row, servo == null ? Double.NaN : read(servo::getPosition));
+            append(row, servoPosition == null ? Double.NaN : read(servoPosition));
             for (DcMotorEx motor : motors) {
                 append(row, motor == null ? Double.NaN : read(() -> motor.getCurrent(CurrentUnit.AMPS)));
                 append(row, motor == null ? Double.NaN : read(motor::getPower));

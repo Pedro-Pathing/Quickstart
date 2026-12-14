@@ -8,7 +8,6 @@ import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -36,7 +35,7 @@ import java.util.Locale;
  *   <li><b>[5] GATE</b>: A toggles Open/Closed, D-Pad Left/Right selects Closed vs Open position,
  *       D-Pad Up/Down tunes servo position (±0.02) and moves the gate immediately.</li>
  *   <li><b>[6] FLOWER ARM</b>: A toggles Up/Down, D-Pad Left/Right selects Up vs Down position,
- *       D-Pad Up/Down tunes servo position (±0.02) and moves the arm immediately.</li>
+ *       D-Pad Up/Down tunes servo position (±0.02). In continuous mode, D-Pad Up raises and Down lowers.</li>
  *   <li><b>[7] LIMELIGHT LUT</b>: Live AprilTag distance + auto-track, A toggles flywheel,
  *       D-Pad Up/Down tunes RPM (±10), RB shoots, Start records (distance, RPM) pair.</li>
  *   <li><b>[8] FULL TELEOP</b>: Integrated competition TeleOp test.</li>
@@ -88,7 +87,7 @@ public class DiagnosticTest extends OpMode {
     private Follower follower;
     private Robot robot;
     private TurretTracker tracker;
-    private Servo flowerServo;
+    private FlowerArm flowerArm;
     private DcMotorEx leftFrontMotor, rightFrontMotor, leftRearMotor, rightRearMotor;
 
     // ── Timers ─────────────────────────────────────────────────────
@@ -133,8 +132,8 @@ public class DiagnosticTest extends OpMode {
     private int selectedGateParam = 0; // 0 = Closed/Default Pos, 1 = Open Pos
 
     // ── Flower Arm Tuner State ─────────────────────────────────────
-    private double flowerUpPos = 0.10;
-    private double flowerDownPos = 0.58;
+    private double flowerUpPos = FlowerArm.UP_POSITION;
+    private double flowerDownPos = FlowerArm.DOWN_POSITION;
     private boolean flowerCommandedDown = false;
     private int selectedFlowerParam = 0; // 0 = Up Pos, 1 = Down Pos
 
@@ -156,12 +155,7 @@ public class DiagnosticTest extends OpMode {
         tracker.setAlliance(Robot.currentAlliance);
         tracker.start();
 
-        try {
-            flowerServo = hardwareMap.get(Servo.class, "flowerServo");
-            flowerServo.setPosition(flowerUpPos);
-        } catch (Exception e) {
-            flowerServo = null;
-        }
+        flowerArm = FlowerArm.tryCreate(hardwareMap);
 
         leftFrontMotor = hardwareMap.tryGet(DcMotorEx.class, "leftFront");
         rightFrontMotor = hardwareMap.tryGet(DcMotorEx.class, "rightFront");
@@ -286,6 +280,7 @@ public class DiagnosticTest extends OpMode {
     }
 
     public void stopAllSubsystems() {
+        if (flowerArm != null) flowerArm.stop();
         if (robot != null) {
             if (robot.shooter != null) robot.shooter.stopFlyWheel();
             if (robot.intake != null) robot.intake.intakeStop();
@@ -609,6 +604,22 @@ public class DiagnosticTest extends OpMode {
     // ════════════════════════════════════════════════════════════════
     private void loopFlowerArm(boolean aEdge, boolean upEdge, boolean downEdge,
                                boolean leftEdge, boolean rightEdge) {
+        if (flowerArm == null) {
+            telemetry.addData("Flower Arm", "NOT CONNECTED");
+            return;
+        }
+        if (flowerArm.isContinuous()) {
+            if (gamepad1.dpad_up) {
+                flowerArm.raise();
+            } else if (gamepad1.dpad_down) {
+                flowerArm.lower();
+            }
+            flowerArm.update();
+            telemetry.addLine("D-Pad Up: Raise/home | Down: Lower from home");
+            flowerArm.addTelemetry(telemetry);
+            return;
+        }
+
         if (leftEdge || rightEdge) {
             selectedFlowerParam = (selectedFlowerParam == 0) ? 1 : 0;
         }
@@ -631,14 +642,11 @@ public class DiagnosticTest extends OpMode {
         }
 
         double targetPos = flowerCommandedDown ? flowerDownPos : flowerUpPos;
-        if (flowerServo != null) {
-            flowerServo.setPosition(targetPos);
-        }
+        flowerArm.setTuningPosition(targetPos);
 
         telemetry.addLine("[PROMPT] Press A to toggle UP/DOWN, tune with D-Pad:");
         telemetry.addLine("  D-Pad L/R: Select Up vs Down Pos | Up/Down: ±0.02");
-        telemetry.addData("Flower Servo", flowerServo != null ? String.format(Locale.US, "%.2f (%s)",
-                flowerServo.getPosition(), flowerCommandedDown ? "DOWN" : "UP") : "NOT CONNECTED");
+        flowerArm.addTelemetry(telemetry);
         telemetry.addData("Tuned Positions", "%sUp=%.2f | %sDown=%.2f",
                 selectedFlowerParam == 0 ? ">" : "", flowerUpPos,
                 selectedFlowerParam == 1 ? ">" : "", flowerDownPos);
