@@ -77,6 +77,9 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
     public static final double RAMP_SETTLE_MS = 750;
     // How long to sit in a flower with the intake running.
     public static final double FLOWER_INTAKE_MS = 3000;
+    // Max time for the drive into a flower. If the robot gets stuck, the path is stopped
+    // and the auto carries on (intake wait, back out, etc.).
+    public static final double FLOWER_DRIVE_TIMEOUT_MS = 2000;
     // Set true if we shot at the original shot spot, so we skip the shot at the 2nd shot position.
     private boolean shotAtCheckTags = false;
 
@@ -143,7 +146,7 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
 
                 // 3. Drive into the flower with the intake running, stay 3000 ms
                 instant(this::startIntake),
-                follow(follower, afterDeployDriveIntoFlower()),
+                followWithTimeout(afterDeployDriveIntoFlower(), FLOWER_DRIVE_TIMEOUT_MS),
                 waitMs(FLOWER_INTAKE_MS),
 
                 // 4. Leave the flower, stow the ramp, wait 750 ms
@@ -172,7 +175,7 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
 
                 // 8. Drive into the 2nd flower with the intake running, stay 3000 ms
                 instant(this::startIntake),
-                follow(follower, driveInto2ndFlower()),
+                followWithTimeout(driveInto2ndFlower(), FLOWER_DRIVE_TIMEOUT_MS),
                 waitMs(FLOWER_INTAKE_MS),
 
                 // 9. Leave the flower, stow the ramp, wait 750 ms
@@ -470,6 +473,20 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
                 instant(() -> feeding = false),
                 race(waitMs(SHOOT_FEED_MS), infinite(this::feedWhenAtSpeed)),
                 instant(this::stopTransfer)
+        );
+    }
+
+    /**
+     * Follows a path, but gives up after timeoutMs. If the path finishes first, the timeout is
+     * cancelled. If the timeout wins, the follower is stopped so the robot stops pushing.
+     */
+    private Command followWithTimeout(Path path, double timeoutMs) {
+        return race(
+                follow(follower, path),
+                sequential(
+                        waitMs(timeoutMs),
+                        instant(follower::stop)
+                )
         );
     }
 
