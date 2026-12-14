@@ -47,11 +47,12 @@ public class BlueAuto extends OpMode {
     private static final double STACK1_INTAKE_WAIT_MS = 2000.0;
     private static final double STACK2_INTAKE_WAIT_MS = 3000.0;
     private static final double PATH_TIMEOUT_MS = 6000.0;
+    private static final double STACK1_DRIVE_SPEED_SCALE = 0.75; // fraction of max speed while driving to Stack 1
 
     // Hard-coded turret aim: "Turret angle (deg)" from the Turret Encoder Test teleop.
     // 0.0 = straight ahead (the saved zero).
     private static final double PRELOAD_TURRET_DEG = 90.0;
-    private static final double STACK1_TURRET_DEG = 142.0;
+    private static final double STACK1_TURRET_DEG = 150.0;
     private static final double STACK2_TURRET_DEG = 175.0;
 
     // Same encoder setup and controller as TurretEncoderTest
@@ -96,6 +97,7 @@ public class BlueAuto extends OpMode {
     private Follower follower;
     private FlowerArm flowerArm;
     private Timer stateTimer;
+    private Double savedMaxPathSpeed;
     private State state = State.SHOOT_PRELOAD;
     private double feedMs;
     private double lastShootElapsedMs;
@@ -196,6 +198,7 @@ public class BlueAuto extends OpMode {
                 if (shoot(pose, elapsed)) {
                     // 2. Start the intake and go intake Stack 1
                     robot.intake.startIntake();
+                    limitDriveSpeed(STACK1_DRIVE_SPEED_SCALE);
                     follower.follow(intakeStack1Path());
                     setState(State.INTAKE_STACK1);
                 }
@@ -204,7 +207,10 @@ public class BlueAuto extends OpMode {
             case INTAKE_STACK1:
                 robot.intake.startIntake();
                 // Move on once the path is done, or after 3 s at the stack if the follower never settles
-                if (!follower.isBusy() || elapsed >= STACK1_DRIVE_TIMEOUT_MS) setState(State.WAIT_INTAKE_STACK1);
+                if (!follower.isBusy() || elapsed >= STACK1_DRIVE_TIMEOUT_MS) {
+                    restoreDriveSpeed(); // full speed for everything after Stack 1
+                    setState(State.WAIT_INTAKE_STACK1);
+                }
                 break;
 
             case WAIT_INTAKE_STACK1:
@@ -222,7 +228,11 @@ public class BlueAuto extends OpMode {
 
             case DRIVE_TO_SHOOT_STACK1:
                 robot.shooter.setRPM(SHOOT_RPM);
-                if (pathDone(elapsed)) setState(State.SHOOT_STACK1);
+                if (pathDone(elapsed)) {
+                    // Stop holding the end pose so the drive doesn't fight turret/flywheel/shot nudges (shaking)
+                    follower.stop();
+                    setState(State.SHOOT_STACK1);
+                }
                 break;
 
             case SHOOT_STACK1:
@@ -254,6 +264,8 @@ public class BlueAuto extends OpMode {
             case INTAKE_STACK2:
                 robot.intake.startIntake();
                 if (pathDone(elapsed)) {
+                    // Stop holding the end pose; the robot waits and shoots here with the drive just braked
+                    follower.stop();
                     setTurretTarget(STACK2_TURRET_DEG);
                     setState(State.WAIT_INTAKE_STACK2);
                 }
@@ -369,6 +381,20 @@ public class BlueAuto extends OpMode {
         return deg;
     }
 
+    /** Caps path speed to {@code scale} x the robot's max forward speed (shared config, so restore it after). */
+    private void limitDriveSpeed(double scale) {
+        if (savedMaxPathSpeed == null) savedMaxPathSpeed = Constants.foresightConfig.maxPathSpeed.get();
+        Constants.foresightConfig.maxPathSpeed.set(
+                scale * Constants.foresightConfig.maxAchievableForwardVelocity.get());
+    }
+
+    private void restoreDriveSpeed() {
+        if (savedMaxPathSpeed != null) {
+            Constants.foresightConfig.maxPathSpeed.set(savedMaxPathSpeed);
+            savedMaxPathSpeed = null;
+        }
+    }
+
     private boolean pathDone(double elapsedMs) {
         return !follower.isBusy() || elapsedMs >= PATH_TIMEOUT_MS;
     }
@@ -384,6 +410,7 @@ public class BlueAuto extends OpMode {
     public void stop() {
         if (flowerArm != null) flowerArm.stop();
         if (follower != null) Robot.lastKnownPose = follower.pose();
+        restoreDriveSpeed();
         if (robot != null) {
             robot.intake.stopIntake();
             robot.gate.close();

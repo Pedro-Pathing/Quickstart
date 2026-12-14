@@ -14,10 +14,10 @@ public class Shooter {
     public static final DcMotorEx.ZeroPowerBehavior SHOOTER_ZERO_POWER = DcMotorEx.ZeroPowerBehavior.BRAKE;
 
     // Tuned flywheel velocity PIDF (applied to the motor controller's RUN_USING_ENCODER loop)
-    public static final double VELOCITY_P = 20.1;
+    public static final double VELOCITY_P = 65.0;
     public static final double VELOCITY_I = 0;
     public static final double VELOCITY_D = 0;
-    public static final double VELOCITY_F = 12.6;
+    public static final double VELOCITY_F = 13.7;
 
     // Every teleop shooting velocity uses this value
     public static final int TELEOP_RPM = 1500;
@@ -203,7 +203,7 @@ public class Shooter {
     }
 
     public boolean reachedSpeed() {
-        return shooterMotor.getVelocity() + 70 >= currentRPM;
+        return shooterMotor.getVelocity() + 40 >= currentRPM;
     }
 
     public boolean reachMidSpeed() {
