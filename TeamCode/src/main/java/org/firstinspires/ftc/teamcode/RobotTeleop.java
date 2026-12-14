@@ -5,7 +5,6 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -27,13 +26,11 @@ public class RobotTeleop extends OpMode {
     // Enable for diagnostic drives to save a CSV in FIRST/data/power-logs.
     private static final boolean ENABLE_POWER_LOGGING = false;
     private static final double DEAD_ZONE = 0.1;
-    private static final double FLOWER_UP_POSITION = 0.1;
-    private static final double FLOWER_DOWN_POSITION = 0.58;
     private static final int RPM_TRIM_STEP = 10;
     private boolean isRapidFireOn = false;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
-    private Servo flowerServo;
+    private FlowerArm flowerArm;
 
     @Override
     public void init() {
@@ -52,8 +49,7 @@ public class RobotTeleop extends OpMode {
         }
 
         robot = new Robot(hardwareMap, telemetry);
-        flowerServo = hardwareMap.get(Servo.class, "flowerServo");
-        flowerServo.setPosition(FLOWER_UP_POSITION);
+        flowerArm = new FlowerArm(hardwareMap);
         if (ENABLE_POWER_LOGGING) {
             powerMonitor = new TeleOpPowerMonitor(hardwareMap);
         }
@@ -110,10 +106,11 @@ public class RobotTeleop extends OpMode {
 
         // ------------------ FLOWER ARM ------------------
         if (gamepad2.dpad_up) {
-            flowerServo.setPosition(FLOWER_UP_POSITION);
+            flowerArm.raise();
         } else if (gamepad2.dpad_down) {
-            flowerServo.setPosition(FLOWER_DOWN_POSITION);
+            flowerArm.lower();
         }
+        flowerArm.update();
 
         // ------------------ SHOOTER CONTROLS ------------------
         if (gamepad2.x) {
@@ -213,7 +210,7 @@ public class RobotTeleop extends OpMode {
             powerMonitor.sample(shooterTarget, shooterVelocity);
             telemetry.addData("Power log", powerMonitor.status());
         }
-        telemetry.addData("Flower Arm", "%.2f", flowerServo.getPosition());
+        flowerArm.addTelemetry(telemetry);
         telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
         telemetry.addData("Rapid Fire Active", isRapidFireOn);
         telemetry.addData("Turret Power", "%.2f", robot.turret.getPower());
@@ -226,6 +223,7 @@ public class RobotTeleop extends OpMode {
     @Override
     public void stop() {
         try {
+            if (flowerArm != null) flowerArm.stop();
             robot.shooter.stopShoot();
             robot.intake.stopIntake();
             robot.turret.stop();
