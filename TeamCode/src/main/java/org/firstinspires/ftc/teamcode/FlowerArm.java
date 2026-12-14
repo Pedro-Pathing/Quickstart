@@ -5,14 +5,15 @@ import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public final class FlowerArm {
     // Match the Axon Max's programmed mode and the FTC hardware configuration.
     private static final boolean USE_CONTINUOUS_SERVO = false;
-    private static final String SERVO_NAME = "flowerServo";
-    private static final double UP_POSITION = 0.1;
-    private static final double DOWN_POSITION = 0.58;
+    static final String SERVO_NAME = "flowerServo";
+    static final double UP_POSITION = 0.1;
+    static final double DOWN_POSITION = 0.58;
 
     private static final String UPPER_LIMIT_NAME = "flowerUpperLimit";
     private static final boolean UPPER_LIMIT_PRESSED_STATE = false;
@@ -48,6 +49,24 @@ public final class FlowerArm {
             positionalServo = hardwareMap.get(Servo.class, SERVO_NAME);
             positionalServo.setPosition(UP_POSITION);
         }
+    }
+
+    /** Allows diagnostic and autonomous OpModes to run without a configured arm. */
+    public static FlowerArm tryCreate(HardwareMap hardwareMap) {
+        try {
+            return new FlowerArm(hardwareMap);
+        } catch (IllegalArgumentException error) {
+            RobotLog.ww("FlowerArm", "Arm unavailable: %s", error.getMessage());
+            return null;
+        }
+    }
+
+    boolean isContinuous() {
+        return continuousServo != null;
+    }
+
+    void setTuningPosition(double position) {
+        if (positionalServo != null) positionalServo.setPosition(position);
     }
 
     public void raise() {
@@ -113,6 +132,10 @@ public final class FlowerArm {
             requestedCommand = Command.NONE;
             stopAt(State.STOPPED);
         }
+    }
+
+    public boolean isMoving() {
+        return state == State.RAISING || state == State.LOWERING;
     }
 
     private void stopAt(State nextState) {

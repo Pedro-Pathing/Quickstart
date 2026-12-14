@@ -11,8 +11,8 @@ import com.pedropathing.utils.Timer;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.AnalogInput;
-import com.qualcomm.robotcore.hardware.Servo;
 
+import org.firstinspires.ftc.teamcode.FlowerArm;
 import org.firstinspires.ftc.teamcode.Robot;
 import org.firstinspires.ftc.teamcode.TurretZero;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -62,8 +62,6 @@ public class BlueAuto extends OpMode {
     private static final double TURRET_MAX_POWER = 0.5;
     private static final double TURRET_TOLERANCE_DEG = 2.0;
 
-    private static final double FLOWER_UP_POSITION = 0.1;
-    private static final double FLOWER_DOWN_POSITION = 0.58;
 
     // Field poses (inches, degrees)
     private final Pose start                    = PF.of(86.7518, 133.6181, 0);
@@ -96,7 +94,7 @@ public class BlueAuto extends OpMode {
     private Robot robot;
     private AnalogInput turretEncoder;
     private Follower follower;
-    private Servo flowerServo;
+    private FlowerArm flowerArm;
     private Timer stateTimer;
     private State state = State.SHOOT_PRELOAD;
     private double feedMs;
@@ -150,12 +148,7 @@ public class BlueAuto extends OpMode {
         follower.setPose(start);
 
         robot.gate.close();
-        try {
-            flowerServo = hardwareMap.get(Servo.class, "flowerServo");
-            flowerServo.setPosition(FLOWER_UP_POSITION);
-        } catch (Exception e) {
-            flowerServo = null;
-        }
+        flowerArm = FlowerArm.tryCreate(hardwareMap);
 
         telemetry.addLine("Blue Auto Initialized: Preload -> Stack 1 -> Stack 2 -> Park");
         if (turretEncoder == null) {
@@ -181,8 +174,10 @@ public class BlueAuto extends OpMode {
         Robot.lastKnownPose = pose;
 
         updateStateMachine(pose);
+        if (flowerArm != null) flowerArm.update();
         updateTurret();
 
+        if (flowerArm != null) flowerArm.addTelemetry(telemetry);
         telemetry.addData("State", "%s (%.0f ms)", state, stateTimer.milliseconds());
         telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
@@ -241,7 +236,7 @@ public class BlueAuto extends OpMode {
             case DRIVE_TO_INITIAL_INTAKE_STACK2:
                 if (pathDone(elapsed)) {
                     // Pull the flower arm down and start the intake before going into Stack 2
-                    if (flowerServo != null) flowerServo.setPosition(FLOWER_DOWN_POSITION);
+                    if (flowerArm != null) flowerArm.lower();
                     robot.intake.startIntake();
                     setState(State.DROP_FLOWER_ARM);
                 }
@@ -249,7 +244,7 @@ public class BlueAuto extends OpMode {
 
             case DROP_FLOWER_ARM:
                 robot.intake.startIntake();
-                if (elapsed >= FLOWER_DROP_MS) {
+                if (elapsed >= FLOWER_DROP_MS && (flowerArm == null || !flowerArm.isMoving())) {
                     // 5. Move into Stack 2
                     follower.follow(intakeStack2Path());
                     setState(State.INTAKE_STACK2);
@@ -270,7 +265,7 @@ public class BlueAuto extends OpMode {
                 robot.shooter.setRPM(SHOOT_RPM);
                 if (elapsed >= STACK2_INTAKE_WAIT_MS) {
                     robot.intake.stopIntake();
-                    if (flowerServo != null) flowerServo.setPosition(FLOWER_UP_POSITION);
+                    if (flowerArm != null) flowerArm.raise();
                     // 6. Shoot from this same position
                     setState(State.SHOOT_STACK2);
                 }
@@ -387,6 +382,7 @@ public class BlueAuto extends OpMode {
 
     @Override
     public void stop() {
+        if (flowerArm != null) flowerArm.stop();
         if (follower != null) Robot.lastKnownPose = follower.pose();
         if (robot != null) {
             robot.intake.stopIntake();

@@ -51,7 +51,7 @@ public class RobotTeleop extends OpMode {
         robot = new Robot(hardwareMap, telemetry);
         flowerArm = new FlowerArm(hardwareMap);
         if (ENABLE_POWER_LOGGING) {
-            powerMonitor = new TeleOpPowerMonitor(hardwareMap);
+            powerMonitor = new TeleOpPowerMonitor(hardwareMap, flowerArm);
         }
 
         telemetry.addLine("RobotTeleop Initialized - Pedro Pathing 3");
