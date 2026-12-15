@@ -447,7 +447,7 @@ public class TurretTrackerTeleop extends OpMode {
         // ------------------ FLOWER ARM ------------------
         if (flowerArm != null) {
             if (gamepad2.dpad_up) {
-                flowerArm.raise();
+                flowerArm.home();
             } else if (gamepad2.dpad_down) {
                 flowerArm.lower();
             }

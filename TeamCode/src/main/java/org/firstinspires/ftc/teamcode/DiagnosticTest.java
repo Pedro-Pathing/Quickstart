@@ -34,8 +34,7 @@ import java.util.Locale;
  *       D-Pad Left/Right selects Manual Power / Static Offset / Invert, D-Pad Up/Down tunes live.</li>
  *   <li><b>[5] GATE</b>: A toggles Open/Closed, D-Pad Left/Right selects Closed vs Open position,
  *       D-Pad Up/Down tunes servo position (±0.02) and moves the gate immediately.</li>
- *   <li><b>[6] FLOWER ARM</b>: A toggles Up/Down, D-Pad Left/Right selects Up vs Down position,
- *       D-Pad Up/Down tunes servo position (±0.02). In continuous mode, D-Pad Up raises and Down lowers.</li>
+ *   <li><b>[6] FLOWER ARM</b>: D-Pad Up returns home, D-Pad Down lowers.</li>
  *   <li><b>[7] LIMELIGHT LUT</b>: Live AprilTag distance + auto-track, A toggles flywheel,
  *       D-Pad Up/Down tunes RPM (±10), RB shoots, Start records (distance, RPM) pair.</li>
  *   <li><b>[8] FULL TELEOP</b>: Integrated competition TeleOp test.</li>
@@ -130,12 +129,6 @@ public class DiagnosticTest extends OpMode {
     private double gateOpenPos = Gate.OPEN_POSITION;
     private boolean gateCommandedOpen = false;
     private int selectedGateParam = 0; // 0 = Closed/Default Pos, 1 = Open Pos
-
-    // ── Flower Arm Tuner State ─────────────────────────────────────
-    private double flowerUpPos = FlowerArm.UP_POSITION;
-    private double flowerDownPos = FlowerArm.DOWN_POSITION;
-    private boolean flowerCommandedDown = false;
-    private int selectedFlowerParam = 0; // 0 = Up Pos, 1 = Down Pos
 
     // ── Limelight LUT Tuner State ──────────────────────────────────
     private int lutRpm = Shooter.TELEOP_RPM;
@@ -245,7 +238,7 @@ public class DiagnosticTest extends OpMode {
                 loopGate(aEdge, upEdge, downEdge, leftEdge, rightEdge);
                 break;
             case FLOWER_ARM:
-                loopFlowerArm(aEdge, upEdge, downEdge, leftEdge, rightEdge);
+                loopFlowerArm();
                 break;
             case LIMELIGHT_LUT:
                 loopLimelightLut(aEdge, xEdge, startEdge, upEdge, downEdge);
@@ -600,56 +593,21 @@ public class DiagnosticTest extends OpMode {
     }
 
     // ════════════════════════════════════════════════════════════════
-    //  [6] FLOWER ARM DIAGNOSTIC & POSITION TUNER
+    //  [6] FLOWER ARM DIAGNOSTIC
     // ════════════════════════════════════════════════════════════════
-    private void loopFlowerArm(boolean aEdge, boolean upEdge, boolean downEdge,
-                               boolean leftEdge, boolean rightEdge) {
+    private void loopFlowerArm() {
         if (flowerArm == null) {
             telemetry.addData("Flower Arm", "NOT CONNECTED");
             return;
         }
-        if (flowerArm.isContinuous()) {
-            if (gamepad1.dpad_up) {
-                flowerArm.raise();
-            } else if (gamepad1.dpad_down) {
-                flowerArm.lower();
-            }
-            flowerArm.update();
-            telemetry.addLine("D-Pad Up: Raise/home | Down: Lower from home");
-            flowerArm.addTelemetry(telemetry);
-            return;
+        if (gamepad1.dpad_up) {
+            flowerArm.home();
+        } else if (gamepad1.dpad_down) {
+            flowerArm.lower();
         }
-
-        if (leftEdge || rightEdge) {
-            selectedFlowerParam = (selectedFlowerParam == 0) ? 1 : 0;
-        }
-        if (upEdge) {
-            if (selectedFlowerParam == 0) {
-                flowerUpPos = clampServoPos(flowerUpPos + 0.02);
-            } else {
-                flowerDownPos = clampServoPos(flowerDownPos + 0.02);
-            }
-        } else if (downEdge) {
-            if (selectedFlowerParam == 0) {
-                flowerUpPos = clampServoPos(flowerUpPos - 0.02);
-            } else {
-                flowerDownPos = clampServoPos(flowerDownPos - 0.02);
-            }
-        }
-
-        if (aEdge) {
-            flowerCommandedDown = !flowerCommandedDown;
-        }
-
-        double targetPos = flowerCommandedDown ? flowerDownPos : flowerUpPos;
-        flowerArm.setTuningPosition(targetPos);
-
-        telemetry.addLine("[PROMPT] Press A to toggle UP/DOWN, tune with D-Pad:");
-        telemetry.addLine("  D-Pad L/R: Select Up vs Down Pos | Up/Down: ±0.02");
+        flowerArm.update();
+        telemetry.addLine("D-Pad Up returns home, Down lowers from home.");
         flowerArm.addTelemetry(telemetry);
-        telemetry.addData("Tuned Positions", "%sUp=%.2f | %sDown=%.2f",
-                selectedFlowerParam == 0 ? ">" : "", flowerUpPos,
-                selectedFlowerParam == 1 ? ">" : "", flowerDownPos);
     }
 
     // ════════════════════════════════════════════════════════════════
