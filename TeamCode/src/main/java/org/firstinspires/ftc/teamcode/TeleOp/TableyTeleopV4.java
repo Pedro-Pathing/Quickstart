@@ -514,12 +514,16 @@ public class TableyTeleopV4 extends LinearOpMode {
             }
 
             // --- Velocity Shooting (AprilTag Range When Visible, Default When Not) ---
-            if (desiredCluster != null && desiredCluster.ftcPose != null) {
-                double x = desiredCluster.ftcPose.range;
-                double calculatedVelocity = (1318.1555 / (1.0 + Math.exp(-(0.0144588 * x + 1.9079)))) + ShooterConstants.regressionOffset;
-                launcher.spinUpCustomVelocity(calculatedVelocity);
-            } else {
-                launcher.spinUpCustomVelocity(ShooterConstants.launchP);
+            if(launcher.getCurrentState()!=Launcher.ShootState.IDLE) {
+                if (desiredCluster != null && desiredCluster.ftcPose != null) {
+                    double x = desiredCluster.ftcPose.range;
+                    double calculatedVelocity = (ShooterConstants.Carry / (1.0 + Math.exp(-(ShooterConstants.K * x + ShooterConstants.L)))) + ShooterConstants.regressionOffset;
+                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                } else {
+                    double x = distanceToTarget;
+                    double calculatedVelocity = (ShooterConstants.x3 * x * x * x + ShooterConstants.x2 * x * x + ShooterConstants.x1 * x + ShooterConstants.x0);
+                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                }
             }
 
             boolean triggerShoot = (currentRightBumper && !lastRightBumper);
@@ -569,7 +573,7 @@ public class TableyTeleopV4 extends LinearOpMode {
             }
 
             // --- AUTO-ALIGN: APRILTAG WHEN VISIBLE, OLD COORDINATE SYSTEM WHEN NOT ---
-            if (isOriented) {
+
                 double arctanOrientation;
 
                 if (desiredCluster != null && desiredCluster.ftcPose != null) {
@@ -597,7 +601,7 @@ public class TableyTeleopV4 extends LinearOpMode {
                         lastHeadingP = ShooterConstants.headingP;
                     }
                 }
-
+            if (isOriented) {
                 powers = ManualDrive.headingLock(follower, headingPID, powers, arctanOrientation);
             }
 
@@ -605,8 +609,9 @@ public class TableyTeleopV4 extends LinearOpMode {
                     || Math.abs(gamepad1.left_stick_y) > 0.1
                     || Math.abs(gamepad1.right_stick_x) > 0.1;
 
-            if (!follower.isBusy() || driverMovingSticks) {
-                ManualDrive.driveOrHold(follower, powers);
+            if (launcher.getCurrentState() == Launcher.ShootState.IDLE && (!follower.isBusy() || driverMovingSticks)) {
+                //ManualDrive.driveOrHold(follower, powers);
+                follower.manual(powers);
             }
             follower.update();
 
