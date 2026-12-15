@@ -1,14 +1,11 @@
 package org.firstinspires.ftc.teamcode.hardwareConfig;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
-import static com.pedropathing.ivy.commands.Commands.instant;
-import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+import static com.pedropathing.ivy.pedro.PedroCommands.hold;
 
 import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
-import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -17,7 +14,6 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 @Autonomous
@@ -25,13 +21,13 @@ public class AutoShootIntake1st extends LinearOpMode {
 
     // Shooter settings (from your AutoShoot code)
     private static final double LAUNCHER_VELOCITY = 1120;
-    private static final long SPIN_UP_MS = 4000;
+    private static final long SPIN_UP_MS = 4500 ;
     private static final long FEED_MS = 3000;
 
-    // How far to back up (inches). Must leave enough room to turn 90 degrees.
-    private static final double BACK_DISTANCE = 12;
-    // How far to drive forward after turning (inches). Same distance as backing up.
-    private static final double FORWARD_DISTANCE = BACK_DISTANCE;
+    // Back up this far (inches), then go forward the same distance after turning
+    private static final double MOVE_DISTANCE = 12;
+    // Time given for the 90-degree turn (milliseconds)
+    private static final long TURN_MS = 1500;
 
     private Follower follower;
     private DcMotorEx launcher;
@@ -40,25 +36,16 @@ public class AutoShootIntake1st extends LinearOpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    // Start: robot faces the wall (270 degrees)
+    // Start: facing the wall (270 degrees)
     private final Pose start = poseFactory.of(56.636, 8.636, 270);
-    // Back up away from the wall, turning 90 degrees right (270 -> 180)
-    private final Pose backAndTurn = poseFactory.of(56.636, 8.636 + BACK_DISTANCE, 180);
-    // Drive forward the same distance, staying at 180 degrees
-    private final Pose forwardToWall = poseFactory.of(56.636 - FORWARD_DISTANCE, 8.636 + BACK_DISTANCE, 180);
-    // Final path target, from your AutoPath code (heading -180 is the same as 180)
-    private final Pose path1End = poseFactory.of(0, 8.23, 180);
-
-    // Routine: back up + turn, then forward and the final path, with the intake running
-    public Command autoRoutine() {
-        return sequential(
-                follow(follower, backUpAndTurn()),
-                instant(() -> intake.setPower(1.0)),
-                follow(follower, forwardWithIntake()),
-                follow(follower, finalPath()),
-                instant(() -> intake.setPower(0))
-        );
-    }
+    // Back up straight (still facing 270)
+    private final Pose backedUp = poseFactory.of(56.636, 8.636 + MOVE_DISTANCE, 270);
+    // Turn right in place (270 to 180)
+    private final Pose turned = poseFactory.of(56.636, 8.636 + MOVE_DISTANCE, 180);
+    // Go forward the same distance (facing 180)
+    private final Pose forwarded = poseFactory.of(56.636 - MOVE_DISTANCE, 8.636 + MOVE_DISTANCE, 180);
+    // Final path end, from your AutoPath code (-180 is the same as 180)
+    private final Pose pathEnd = poseFactory.of(0, 8.23, 180);
 
     @Override
     public void runOpMode() {
@@ -80,31 +67,61 @@ public class AutoShootIntake1st extends LinearOpMode {
 
         waitForStart();
 
-        shoot();                   // shoot first, standing at the start pose
-        schedule(autoRoutine());   // then move and intake
+        // 1. Shoot
+        shoot();
+
+        // 2. Back up
+        drivePath(Paths.line(start, backedUp).linear(start, backedUp));
+
+        // 3. Turn 90 degrees right
+        turnTo(turned);
+
+        // 4. Go forward the same distance
+        drivePath(Paths.line(turned, forwarded).linear(turned, forwarded));
+
+        // 5. Run the path with the intake on
+        intake.setPower(1.0);
+        drivePath(Paths.line(forwarded, pathEnd).linear(forwarded, pathEnd));
+        intake.setPower(0);
 
         while (opModeIsActive()) {
             follower.update();
-            Scheduler.execute();
             showTelemetry();
         }
-
-        intake.setPower(0);
     }
 
     // Shooting function from your AutoShoot code
     private void shoot() {
-        // 1. Spin up the launcher
         launcher.setVelocity(LAUNCHER_VELOCITY);
         waitMs(SPIN_UP_MS);
 
-        // 2. Feed the balls
         windmillServo.setPower(1);
         waitMs(FEED_MS);
 
-        // 3. Stop the shooter
         launcher.setVelocity(0);
         windmillServo.setPower(0);
+    }
+
+    // Follows a path and waits until it finishes
+    private void drivePath(Path path) {
+        follower.follow(path);
+        while (opModeIsActive() && follower.isBusy()) {
+            follower.update();
+            showTelemetry();
+        }
+    }
+
+    // Turns in place by holding a pose with the same x,y and a new heading
+    private void turnTo(Pose pose) {
+        Scheduler.reset();
+        schedule(hold(follower, pose));
+        long end = System.currentTimeMillis() + TURN_MS;
+        while (opModeIsActive() && System.currentTimeMillis() < end) {
+            follower.update();
+            Scheduler.execute();
+            showTelemetry();
+        }
+        Scheduler.reset();
     }
 
     // Waits while still updating the follower so the robot holds its position
@@ -120,23 +137,6 @@ public class AutoShootIntake1st extends LinearOpMode {
         telemetry.addData("x", follower.pose().x());
         telemetry.addData("y", follower.pose().y());
         telemetry.addData("heading", follower.pose().heading());
-        if (follower.currentPath() != null) {
-            telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
-            telemetry.addData("Path number", follower.pathIndex());
-        }
         telemetry.update();
-    }
-
-    public Path backUpAndTurn() {
-        return Paths.line(start, backAndTurn).linear(start, backAndTurn);
-    }
-
-    public Path forwardWithIntake() {
-        return Paths.line(backAndTurn, forwardToWall).linear(backAndTurn, forwardToWall);
-    }
-
-    // Your path to x = 0, starting from where the robot actually is after the forward leg
-    public Path finalPath() {
-        return Paths.line(forwardToWall, path1End).linear(forwardToWall, path1End);
     }
 }
