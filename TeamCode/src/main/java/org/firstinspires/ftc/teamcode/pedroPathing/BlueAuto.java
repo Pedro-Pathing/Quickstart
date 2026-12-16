@@ -265,7 +265,7 @@ public class BlueAuto extends OpMode {
                 robot.shooter.setRPM(SHOOT_RPM);
                 if (elapsed >= STACK2_INTAKE_WAIT_MS) {
                     robot.intake.stopIntake();
-                    if (flowerArm != null) flowerArm.raise();
+                    if (flowerArm != null) flowerArm.home();
                     // 6. Shoot from this same position
                     setState(State.SHOOT_STACK2);
                 }

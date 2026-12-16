@@ -39,11 +39,11 @@ final class TeleOpPowerMonitor {
 
     TeleOpPowerMonitor(HardwareMap hardwareMap, FlowerArm flowerArm) {
         Servo gateServo = hardwareMap.tryGet(Servo.class, "gateServo");
-        control = new Hub(hardwareMap, "control", 173, "gateServo",
+        control = new Hub(hardwareMap, "control", 173, "gateServo_position",
                 gateServo == null ? null : gateServo::getPosition,
                 "leftFront", "rightFront", "leftRear", "rightRear");
-        expansion = new Hub(hardwareMap, "expansion", 5, FlowerArm.SERVO_NAME,
-                flowerArm::getPosition,
+        expansion = new Hub(hardwareMap, "expansion", 5, "flowerLimit_pressed",
+                () -> flowerArm.isHomeSwitchPressed() ? 1.0 : 0.0,
                 "intakeMotor", "turretMotor", "shooterMotor");
     }
 
@@ -141,13 +141,13 @@ final class TeleOpPowerMonitor {
     private static final class Hub {
         private final String prefix;
         private final LynxModule module;
-        private final String servoName;
-        private final DoubleSupplier servoPosition;
+        private final String mechanismColumn;
+        private final DoubleSupplier mechanismReading;
         private final String[] motorNames;
         private final DcMotorEx[] motors;
 
-        Hub(HardwareMap map, String prefix, int address, String servoName,
-            DoubleSupplier servoPosition, String... motorNames) {
+        Hub(HardwareMap map, String prefix, int address, String mechanismColumn,
+            DoubleSupplier mechanismReading, String... motorNames) {
             this.prefix = prefix;
             LynxModule found = null;
             for (LynxModule candidate : map.getAll(LynxModule.class)) {
@@ -158,8 +158,8 @@ final class TeleOpPowerMonitor {
             }
             module = found;
             if (module == null) RobotLog.ww(TAG, "Hub %s (address %d) unavailable", prefix, address);
-            this.servoName = servoName;
-            this.servoPosition = servoPosition;
+            this.mechanismColumn = mechanismColumn;
+            this.mechanismReading = mechanismReading;
             this.motorNames = motorNames;
             motors = new DcMotorEx[motorNames.length];
             for (int i = 0; i < motorNames.length; i++) {
@@ -172,7 +172,7 @@ final class TeleOpPowerMonitor {
                     .append(',').append(prefix).append("_input_a")
                     .append(',').append(prefix).append("_input_w")
                     .append(',').append(prefix).append("_servo_rail_a")
-                    .append(',').append(servoName).append("_position");
+                    .append(',').append(mechanismColumn);
             for (String name : motorNames) {
                 header.append(',').append(name).append("_a")
                         .append(',').append(name).append("_command");
@@ -189,7 +189,7 @@ final class TeleOpPowerMonitor {
             append(row, amps);
             append(row, watts);
             append(row, readServoRailAmps());
-            append(row, servoPosition == null ? Double.NaN : read(servoPosition));
+            append(row, mechanismReading == null ? Double.NaN : read(mechanismReading));
             for (DcMotorEx motor : motors) {
                 append(row, motor == null ? Double.NaN : read(() -> motor.getCurrent(CurrentUnit.AMPS)));
                 append(row, motor == null ? Double.NaN : read(motor::getPower));
