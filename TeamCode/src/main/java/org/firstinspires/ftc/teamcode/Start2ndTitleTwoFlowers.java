@@ -98,17 +98,17 @@ public class Start2ndTitleTwoFlowers extends LinearOpMode {
     private final Pose driveToOriginalShotToCheckForTagsStart = poseFactory.of(27.5195, 46.5766, 180);
     private final Pose driveToOriginalShotToCheckForTags = poseFactory.of(22.4, 23, 225);
     private final Pose goandTurnInto2ndShotPositionStart = poseFactory.of(22.4, 23, 225);
-    private final Pose goandTurnInto2ndShotPosition = poseFactory.of(22.3389, 119.1063, 315);
+    private final Pose goandTurnInto2ndShotPosition = poseFactory.of(22.3389, 119.1063, 315-180);
     private final Pose goandTurnInto2ndShotPositionControl1 = poseFactory.of(39.8663, 80.5399, 0);
-    private final Pose lineUp2ndFlowerDeployAfterStart = poseFactory.of(22.3389, 119.1063, 315);
+    private final Pose lineUp2ndFlowerDeployAfterStart = poseFactory.of(22.3389, 119.1063, 315-180);
     private final Pose lineUp2ndFlowerDeployAfter = poseFactory.of(44.956, 107.4495, 90);
     private final Pose driveInto2ndFlowerStart = poseFactory.of(44.956, 107.4495, 90);
     private final Pose driveInto2ndFlower = poseFactory.of(46.7227, 131.9609, 90);
     private final Pose driveoutof2ndFlowerandThenStowStart = poseFactory.of(46.7227, 131.9609, 90);
     private final Pose driveoutof2ndFlowerandThenStow = poseFactory.of(45.633, 107.2141, 90);
     private final Pose goTo2ndShotPostionandShootStart = poseFactory.of(45.633, 107.2141, 90);
-    private final Pose goTo2ndShotPostionandShoot = poseFactory.of(22.4544, 119.2767, 315);
-    private final Pose goForParkStart = poseFactory.of(22.4544, 119.2767, 315);
+    private final Pose goTo2ndShotPostionandShoot = poseFactory.of(22.4544, 119.2767, 315-180);
+    private final Pose goForParkStart = poseFactory.of(22.4544, 119.2767, 315-180);
     private final Pose goForPark = poseFactory.of(9.6545, 119.4859, 0);
 
     /**

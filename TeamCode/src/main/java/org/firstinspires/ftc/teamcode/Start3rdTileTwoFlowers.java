@@ -54,12 +54,12 @@ public class Start3rdTileTwoFlowers extends LinearOpMode {
     private VisionPortal visionPortal = null;
 
     // Launcher Constants
-    public static final int LAUNCHER_TARGET_VELOCITY = 1200; // 2678 RPM
+    public static final int LAUNCHER_TARGET_VELOCITY = 1190; // 2678 RPM
     // Only feed a ball when the launcher is at speed (same values as the Chicken TeleOp).
     // Feeding starts at LAUNCHER_MIN_VELOCITY and pauses if speed drops below
     // LAUNCHER_DROPOUT_VELOCITY, so the flywheel recovers before the next ball.
-    public static final int LAUNCHER_MIN_VELOCITY = 1185;
-    public static final int LAUNCHER_DROPOUT_VELOCITY = 1180;
+    public static final int LAUNCHER_MIN_VELOCITY = 1175;
+    public static final int LAUNCHER_DROPOUT_VELOCITY = 1170;
     public static final double LAUNCHER_SPINUP_TIMEOUT_MS = 1500; // max wait for speed before feeding
     public static final double SHOOT_FEED_MS = 3000;               // how long to feed balls per volley
     private boolean feeding = false;
