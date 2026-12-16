@@ -514,7 +514,7 @@ public class TableyTeleopV4 extends LinearOpMode {
             }
 
             // --- Velocity Shooting (AprilTag Range When Visible, Default When Not) ---
-            if(launcher.getCurrentState()!=Launcher.ShootState.IDLE) {
+            if(launcher.getCurrentState()==Launcher.ShootState.IDLE) {
                 if (desiredCluster != null && desiredCluster.ftcPose != null) {
                     double x = desiredCluster.ftcPose.range;
                     double calculatedVelocity = (ShooterConstants.Carry / (1.0 + Math.exp(-(ShooterConstants.K * x + ShooterConstants.L)))) + ShooterConstants.regressionOffset;
@@ -574,33 +574,33 @@ public class TableyTeleopV4 extends LinearOpMode {
 
             // --- AUTO-ALIGN: APRILTAG WHEN VISIBLE, OLD COORDINATE SYSTEM WHEN NOT ---
 
-                double arctanOrientation;
+            double arctanOrientation;
 
-                if (desiredCluster != null && desiredCluster.ftcPose != null) {
-                    double range = Math.max(1e-3, desiredCluster.ftcPose.range);
-                    double bearingRad = Math.toRadians(desiredCluster.ftcPose.bearing);
+            if (desiredCluster != null && desiredCluster.ftcPose != null) {
+                double range = Math.max(1e-3, desiredCluster.ftcPose.range);
+                double bearingRad = Math.toRadians(desiredCluster.ftcPose.bearing);
 
-                    double xCam = range * Math.cos(bearingRad);
-                    double yCam = range * Math.sin(bearingRad);
-                    double yLaunch = yCam + (LAUNCHER_LATERAL_OFFSET_IN - CAMERA_LATERAL_OFFSET_IN);
+                double xCam = range * Math.cos(bearingRad);
+                double yCam = range * Math.sin(bearingRad);
+                double yLaunch = yCam + (LAUNCHER_LATERAL_OFFSET_IN - CAMERA_LATERAL_OFFSET_IN);
 
-                    double launcherAngleToTag = Math.atan2(yLaunch, xCam);
-                    arctanOrientation = robotPose.heading() + launcherAngleToTag;
-                } else {
-                    double currentX = robotPose.x();
-                    double currentY = robotPose.y();
+                double launcherAngleToTag = Math.atan2(yLaunch, xCam);
+                arctanOrientation = robotPose.heading() + launcherAngleToTag;
+            } else {
+                double currentX = robotPose.x();
+                double currentY = robotPose.y();
 
-                    distanceToTarget = Math.max(1e-3, Math.hypot(targetX - currentX, targetY - currentY));
-                    double baseAngle = Math.atan2(targetY - currentY, targetX - currentX);
-                    double dynamicOffset = Math.atan2(offset, distanceToTarget);
+                distanceToTarget = Math.max(1e-3, Math.hypot(targetX - currentX, targetY - currentY));
+                double baseAngle = Math.atan2(targetY - currentY, targetX - currentX);
+                double dynamicOffset = Math.atan2(offset, distanceToTarget);
 
-                    arctanOrientation = baseAngle + Math.PI + dynamicOffset;
+                arctanOrientation = baseAngle + Math.PI + dynamicOffset;
 
-                    if (ShooterConstants.headingP != lastHeadingP) {
-                        headingPID = new PIDController(ShooterConstants.headingP, 0.0, 0.0);
-                        lastHeadingP = ShooterConstants.headingP;
-                    }
+                if (ShooterConstants.headingP != lastHeadingP) {
+                    headingPID = new PIDController(ShooterConstants.headingP, 0.0, 0.0);
+                    lastHeadingP = ShooterConstants.headingP;
                 }
+            }
             if (isOriented) {
                 powers = ManualDrive.headingLock(follower, headingPID, powers, arctanOrientation);
             }
@@ -698,7 +698,7 @@ public class TableyTeleopV4 extends LinearOpMode {
     }
 
     private void applyMaxExposureOnceStreamReady() {
-        if (exposureApplied || visionPortal == null) {
+        if (/*exposureApplied || */visionPortal == null) {
             return;
         }
         if (visionPortal.getCameraState() != VisionPortal.CameraState.STREAMING) {
@@ -715,7 +715,7 @@ public class TableyTeleopV4 extends LinearOpMode {
             if (exposureControl.getMode() != ExposureControl.Mode.Manual) {
                 exposureControl.setMode(ExposureControl.Mode.Manual);
             }
-            long maxExposureMs = (long)(exposureControl.getMaxExposure(TimeUnit.MILLISECONDS)*ShooterConstants.exposureModifier);
+            long maxExposureMs = (long)ShooterConstants.exposureModifier;
             boolean applied = exposureControl.setExposure(maxExposureMs, TimeUnit.MILLISECONDS);
             exposureStatus = (applied ? "MAX: " : "FAILED MAX: ") + maxExposureMs + " ms";
             exposureApplied = true;

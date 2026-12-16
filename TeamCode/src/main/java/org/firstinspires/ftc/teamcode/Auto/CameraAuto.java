@@ -19,6 +19,9 @@ import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.pedropathing.paths.interpolator.Interpolator;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.skeletonarmy.marrow.prompts.OptionPrompt;
 import com.skeletonarmy.marrow.prompts.Prompter;
 import com.skeletonarmy.marrow.prompts.ValuePrompt;
@@ -54,38 +57,64 @@ public class CameraAuto extends LinearOpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    private final Pose start = poseFactory.of(59.2495, 133.1052, 90);
-    private final Pose path1 = poseFactory.of(59.5598, 124.5017, 92.588);
-    private final Pose path1Segment1Heading = poseFactory.of(59.5598, 124.5017, 90);
+    private final Pose originalPos = poseFactory.of(9.3,131.5, 0);
+
+    private final Pose start = poseFactory.of(59.2495, 132.2576, 90);
+    private final Pose path1 = poseFactory.of(59.5598, 127, 92.4305);
+    private final Pose path1Segment1Heading = poseFactory.of(59.5598, 127, 90);
     private final Pose path1Segment2Target = poseFactory.of(61.3, 86, 0);
-    private final Pose point2 = poseFactory.of(8.3724, 9.316, -177.5532);
+    private final Pose point2 = poseFactory.of(36.7166, 30.7034, -67.6805);
     private final Pose point2Control1 = poseFactory.of(59.7489, 93.2895, 0);
     private final Pose point2Control2 = poseFactory.of(0, 123.8779, 0);
-    private final Pose point2Control3 = poseFactory.of(25.4723, 101.9009, 0);
-    private final Pose point2Control4 = poseFactory.of(15.1434, 69.8486, 0);
-    private final Pose point2Control5 = poseFactory.of(9.7984, 47.389, 0);
-    private final Pose point2Control6 = poseFactory.of(41.8999, 9.2322, 0);
-    private final Pose point2Control7 = poseFactory.of(67.9526, 9.2866, 0);
-    private final Pose point2Control8 = poseFactory.of(24.6981, 10.0136, 0);
-    private final Pose point2Segment2Start = poseFactory.of(8.3724, 9.316, 109.5839);
-    private final Pose point2Segment2End = poseFactory.of(8.3724, 9.316, 180);
-    private final Pose point3 = poseFactory.of(20.6755, 114.7761, 147.7413);
-    private final Pose point3Control1 = poseFactory.of(37.1881, 8.1759, 0);
-    private final Pose point3Segment1Heading = poseFactory.of(20.6755, 114.7761, 180);
-    private final Pose point3Segment2Start = poseFactory.of(20.6755, 114.7761, 180);
-    private final Pose point3Segment2End = poseFactory.of(20.6755, 114.7761, 90);
-    private final Pose point3Segment4Start = poseFactory.of(20.6755, 114.7761, 97.513);
-    private final Pose point3Segment4End = poseFactory.of(20.6755, 114.7761, 150);
-    private final Pose point3Segment5Target = poseFactory.of(65, 86.8, 0);
-    private final Pose point4 = poseFactory.of(20.3655, 114.773, 0.5571);
+    private final Pose point2Control3 = poseFactory.of(53.5912, 104.8265, 0);
+    private final Pose point2Control4 = poseFactory.of(30.8605, 41.2771, 0);
+    private final Pose point2Control5 = poseFactory.of(24.1897, 61.2174, 0);
+    private final Pose point2Segment1Start = poseFactory.of(36.7166, 30.7034, 90);
+    private final Pose point2Segment1End = poseFactory.of(36.7166, 30.7034, 120);
+    private final Pose point3 = poseFactory.of(14.9129, 8.9293, 180);
+    private final Pose point3Control1 = poseFactory.of(45.7234, 8.8752, 0);
+    private final Pose point3Segment1Start = poseFactory.of(14.9129, 8.9293, -68);
+    private final Pose point3Segment1End = poseFactory.of(14.9129, 8.9293, 180);
+    private final Pose point3Segment2Heading = poseFactory.of(14.9129, 8.9293, 180);
+    private final Pose point4 = poseFactory.of(8.9816, 8.8854, 180);
+    private final Pose point5 = poseFactory.of(21.4558, 114.5948, 151.3385);
+    private final Pose point5Control1 = poseFactory.of(16.09, 13.5407, 0);
+    private final Pose point5Control2 = poseFactory.of(2.4635, 20.6767, 0);
+    private final Pose point5Control3 = poseFactory.of(0, 18.0437, 0);
+    private final Pose point5Control4 = poseFactory.of(20.5118, 33.2631, 0);
+    private final Pose point5Control5 = poseFactory.of(61.2017, 3.0877, 0);
+    private final Pose point5Control6 = poseFactory.of(12.3248, 85.2545, 0);
+    private final Pose point5Control7 = poseFactory.of(50.8577, 96.2149, 0);
+    private final Pose point5Segment1Start = poseFactory.of(21.4558, 114.5948, 180);
+    private final Pose point5Segment1End = poseFactory.of(21.4558, 114.5948, 160);
+    private final Pose point5Segment2Start = poseFactory.of(21.4558, 114.5948, 160);
+    private final Pose point5Segment2End = poseFactory.of(21.4558, 114.5948, 180);
+    private final Pose point5Segment3Heading = poseFactory.of(21.4558, 114.5948, 180);
+    private final Pose point5Segment4Start = poseFactory.of(21.4558, 114.5948, 180);
+    private final Pose point5Segment4End = poseFactory.of(21.4558, 114.5948, 90);
+    private final Pose point5Segment5Heading = poseFactory.of(21.4558, 114.5948, 90);
+    private final Pose point5Segment6Heading = poseFactory.of(21.4558, 114.5948, 90);
+    private final Pose point5Segment7Start = poseFactory.of(21.4558, 114.5948, 90);
+    private final Pose point5Segment7End = poseFactory.of(21.4558, 114.5948, 135);
+    private final Pose point5Segment8Target = poseFactory.of(70, 88.06, 0);
+    private final Pose point6 = poseFactory.of(20.605, 114.5924, 0);
+
+    private Path path2;
+    private Path path3;
+    private Path path4;
 
     private Launcher launcher;
+    private DcMotor intake;
+    private Servo parkArm;
+    private boolean doneWaiting = false;
 
     // Autonomous routine
 
     private void waitForTip() {
         while (opModeIsActive()) {
+            applyMaxExposureOnceStreamReady();
             if (findAllianceCluster()!=null){
+                doneWaiting = true;
                 return;
             }
         }
@@ -93,19 +122,26 @@ public class CameraAuto extends LinearOpMode {
     public Command autoRoutine() {
         Command waitForTip = sequential(
                 instant(()->waitForTip())
-                );
+        );
         return sequential(
                 waitForTip,
+                //instant(()->launcher.spinUp()),
+                instant(()->intake.setPower(1.0)),
                 follow(follower, path1()),
                 launcher.getShootCommand(),
-                follow(follower, path2()),
-                follow(follower, path3()),
-                follow(follower, path4())
+                follow(follower, chainedPath()),
+                waitMs(1000),
+                follow(follower, path5()),
+                waitMs(1000),
+                launcher.getShootCommand(),
+                follow(follower, path6()),
+                instant(()->parkArm.setPosition(1.0)),
+                instant(()->intake.setPower(0.0))
         );
     }
 
     private Prompter prompter;
-    private Alliance selectedAlliance = Alliance.RED;
+    private FlowerAuto.Alliance selectedAlliance = FlowerAuto.Alliance.RED;
     private double delay = 0;
     private enum Alliance {
         RED, BLUE
@@ -113,7 +149,7 @@ public class CameraAuto extends LinearOpMode {
     private boolean isRed = true;
     public void onPromptsComplete() {
         selectedAlliance = prompter.get("alliance");
-        isRed = (selectedAlliance == Alliance.RED);
+        isRed = (selectedAlliance == FlowerAuto.Alliance.RED);
         delay = prompter.get("delay");
 
 
@@ -126,9 +162,14 @@ public class CameraAuto extends LinearOpMode {
     public void runOpMode() {
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
+        intake = hardwareMap.get(DcMotor.class, "intake");
+        intake.setDirection(DcMotorSimple.Direction.REVERSE);
+        parkArm = hardwareMap.get(Servo.class, "parkArm");
         launcher = new Launcher(hardwareMap);
-        follower.setPose(start);
+        follower.setPose(originalPos);
         follower.update();
+
+        parkArm.setPosition(0.0);
 
         prompter = new Prompter(this);
         prompter.prompt("alliance", new OptionPrompt<>("Select Alliance", FlowerAuto.Alliance.RED, FlowerAuto.Alliance.BLUE))
@@ -140,13 +181,41 @@ public class CameraAuto extends LinearOpMode {
             prompter.run();
             follower.update();
         }
-
+        initAprilTag();
+        initDashboardStream();
         waitForStart();
+        applyMaxExposureOnceStreamReady();
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
+            applyMaxExposureOnceStreamReady();
             follower.update();
             Scheduler.execute();
+            AprilTagClusterDetection desiredCluster = findAllianceCluster();
+            boolean hiveIsRight = follower.pose().y() <= 70;
+            double targetX;
+            double targetY;
+            if (hiveIsRight) {
+                targetX = 58;
+                targetY = 52;
+            } else {
+                targetX = 58;
+                targetY = 90;
+            }
+
+            double distanceToTarget = Math.max(1e-3, Math.hypot(targetX - follower.pose().x(), targetY - follower.pose().y()));
+
+            if(launcher.getCurrentState()==Launcher.ShootState.IDLE && doneWaiting) {
+                if (desiredCluster != null && desiredCluster.ftcPose != null) {
+                    double x = desiredCluster.ftcPose.range;
+                    double calculatedVelocity = (ShooterConstants.Carry / (1.0 + Math.exp(-(ShooterConstants.K * x + ShooterConstants.L)))) + 10+ShooterConstants.regressionOffset;
+                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                } else {
+                    double x = distanceToTarget;
+                    double calculatedVelocity = (ShooterConstants.x3 * x * x * x + ShooterConstants.x2 * x * x + ShooterConstants.x1 * x + ShooterConstants.x0+10);
+                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                }
+            }
 
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
@@ -156,32 +225,46 @@ public class CameraAuto extends LinearOpMode {
                 telemetry.addData("Current path distance remaining", follower.distanceToEndpoint());
                 telemetry.addData("Path number", follower.pathIndex());
             }
+            telemetry.addData("Exposure: ", exposureStatus);
 
             telemetry.update();
+        }
+        stopDashboardStream();
+        if (visionPortal != null) {
+            visionPortal.close();
         }
     }
 
     public Path path1() {
-        return Paths.line(start, path1).heading(Interpolator.piecewise().until(0.0997, Interpolator.constant(path1Segment1Heading)).until(1, Interpolator.facingPoint(path1Segment2Target).reverse()));
+        return Paths.line(follower.pose(), path1).heading(Interpolator.piecewise().until(0.0997, Interpolator.constant(path1Segment1Heading)).until(1, Interpolator.facingPoint(path1Segment2Target).reverse()));
     }
 
     public Path path2() {
-        return Paths.curve(path1, point2Control1, point2Control2, point2Control3, point2Control4, point2Control5, point2Control6, point2Control7, point2Control8, point2).heading(Interpolator.piecewise().until(0.7647, Interpolator.tangent.reverse()).until(0.8607, Interpolator.linear(point2Segment2Start, point2Segment2End)).until(1, Interpolator.tangent));
+        return Paths.curve(path1, point2Control1, point2Control2, point2Control3, point2Control4, point2Control5, point2).heading(Interpolator.piecewise().until(0.0537, Interpolator.linear(point2Segment1Start, point2Segment1End)).until(1, Interpolator.tangent));
     }
 
     public Path path3() {
-        return Paths.curve(point2, point3Control1, point3).heading(Interpolator.piecewise().until(0.0609, Interpolator.constant(point3Segment1Heading)).until(0.255, Interpolator.linear(point3Segment2Start, point3Segment2End)).until(0.8576, Interpolator.tangent).until(0.9525, Interpolator.linear(point3Segment4Start, point3Segment4End)).until(1, Interpolator.facingPoint(point3Segment5Target).reverse()));
+        return Paths.curve(point2, point3Control1, point3).heading(Interpolator.piecewise().until(0.5, Interpolator.linear(point3Segment1Start, point3Segment1End)).until(1, Interpolator.constant(point3Segment2Heading)));
     }
 
     public Path path4() {
-        return Paths.line(point3, point4).reverseTangent();
+        return Paths.line(point3, point4).constant(point4);
+    }
+
+    public Path path5() {
+        return Paths.curve(point4, point5Control1, point5Control2, point5Control3, point5Control4, point5Control5, point5Control6, point5Control7, point5).heading(Interpolator.piecewise().until(0.0256, Interpolator.linear(point5Segment1Start, point5Segment1End)).until(0.0523, Interpolator.linear(point5Segment2Start, point5Segment2End)).until(0.1706, Interpolator.constant(point5Segment3Heading)).until(0.3932, Interpolator.linear(point5Segment4Start, point5Segment4End)).until(0.5621, Interpolator.constant(point5Segment5Heading)).until(0.782, Interpolator.constant(point5Segment6Heading)).until(0.8723, Interpolator.linear(point5Segment7Start, point5Segment7End)).until(1, Interpolator.facingPoint(point5Segment8Target).reverse()));
+    }
+
+    public Path path6() {
+        return Paths.line(point5, point6).constant(point6);
+    }
+    private Path chainedPath(){
+        return Paths.path(path2(), path3().with(Constants.foresightConfig.maxPathSpeed.at(0.7)),path4());
     }
 
 
-
-
     private void applyMaxExposureOnceStreamReady() {
-        if (exposureApplied || visionPortal == null) {
+        if (/*exposureApplied || */visionPortal == null) {
             return;
         }
         if (visionPortal.getCameraState() != VisionPortal.CameraState.STREAMING) {
@@ -191,21 +274,30 @@ public class CameraAuto extends LinearOpMode {
         try {
             ExposureControl exposureControl = visionPortal.getCameraControl(ExposureControl.class);
             if (exposureControl == null) {
-                exposureStatus = "UNSUPPORTED";
-                exposureApplied = true;
+                exposureStatus = "WAITING_FOR_CONTROL";
                 return;
             }
             if (exposureControl.getMode() != ExposureControl.Mode.Manual) {
                 exposureControl.setMode(ExposureControl.Mode.Manual);
             }
-            long maxExposureMs = (long)(exposureControl.getMaxExposure(TimeUnit.MILLISECONDS)* ShooterConstants.exposureModifier);
+
+            long maxExposureMs = (long)ShooterConstants.exposureModifier;
+            if (maxExposureMs < 1) {
+                maxExposureMs = 1;
+            }
+
             boolean applied = exposureControl.setExposure(maxExposureMs, TimeUnit.MILLISECONDS);
-            exposureStatus = (applied ? "MAX: " : "FAILED MAX: ") + maxExposureMs + " ms";
-            exposureApplied = true;
+            if (applied) {
+                exposureStatus = "APPLIED: " + maxExposureMs + " ms";
+                exposureApplied = true;
+            } else {
+                exposureStatus = "RETRYING (" + maxExposureMs + " ms)";
+            }
         } catch (Throwable t) {
             exposureStatus = "ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage();
         }
     }
+
 
     private void initAprilTag() {
         try {
