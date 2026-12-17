@@ -31,6 +31,7 @@ import org.firstinspires.ftc.robotcore.external.hardware.camera.controls.Exposur
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.helper.Launcher;
+import org.firstinspires.ftc.teamcode.helper.OpModeStorage;
 import org.firstinspires.ftc.teamcode.helper.ShooterConstants;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.vision.VisionPortal;
@@ -76,7 +77,7 @@ public class CameraAuto extends LinearOpMode {
     private final Pose point3Segment1Start = poseFactory.of(14.9129, 8.9293, -68);
     private final Pose point3Segment1End = poseFactory.of(14.9129, 8.9293, 180);
     private final Pose point3Segment2Heading = poseFactory.of(14.9129, 8.9293, 180);
-    private final Pose point4 = poseFactory.of(8.9816, 8.8854, 180);
+    private final Pose point4 = poseFactory.of(10.6628, 8.7713, 180);
     private final Pose point5 = poseFactory.of(21.4558, 114.5948, 151.3385);
     private final Pose point5Control1 = poseFactory.of(16.09, 13.5407, 0);
     private final Pose point5Control2 = poseFactory.of(2.4635, 20.6767, 0);
@@ -96,7 +97,7 @@ public class CameraAuto extends LinearOpMode {
     private final Pose point5Segment6Heading = poseFactory.of(21.4558, 114.5948, 90);
     private final Pose point5Segment7Start = poseFactory.of(21.4558, 114.5948, 90);
     private final Pose point5Segment7End = poseFactory.of(21.4558, 114.5948, 135);
-    private final Pose point5Segment8Target = poseFactory.of(70, 88.06, 0);
+    private final Pose point5Segment8Target = poseFactory.of(65, 88.06, 0);
     private final Pose point6 = poseFactory.of(20.605, 114.5924, 0);
 
     private Path path2;
@@ -132,7 +133,7 @@ public class CameraAuto extends LinearOpMode {
                 follow(follower, chainedPath()),
                 waitMs(1000),
                 follow(follower, path5()),
-                waitMs(1000),
+                waitMs(2000),
                 launcher.getShootCommand(),
                 follow(follower, path6()),
                 instant(()->parkArm.setPosition(1.0)),
@@ -190,7 +191,7 @@ public class CameraAuto extends LinearOpMode {
         while (opModeIsActive()) {
             applyMaxExposureOnceStreamReady();
             follower.update();
-            Scheduler.execute();
+
             AprilTagClusterDetection desiredCluster = findAllianceCluster();
             boolean hiveIsRight = follower.pose().y() <= 70;
             double targetX;
@@ -228,6 +229,9 @@ public class CameraAuto extends LinearOpMode {
             telemetry.addData("Exposure: ", exposureStatus);
 
             telemetry.update();
+            Scheduler.execute();
+            if(opModeIsActive()){OpModeStorage.autonomousEndPose = follower.pose();}
+            OpModeStorage.isRedAlliance = (selectedAlliance == FlowerAuto.Alliance.RED);
         }
         stopDashboardStream();
         if (visionPortal != null) {

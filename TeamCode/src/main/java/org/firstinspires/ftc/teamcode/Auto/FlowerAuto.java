@@ -246,8 +246,8 @@ public class FlowerAuto extends LinearOpMode {
     private final Pose point1 = poseFactory.of(55.891, 12.3049, -88.2174);
     private final Pose point1Segment1Heading = poseFactory.of(55.891, 12.3049, 270);
     private final Pose point1Segment2Target = poseFactory.of(54.5, 57, 0);
-    private final Pose point2 = poseFactory.of(7.7243, 8.1165, 180);
-    private final Pose point2Control1 = poseFactory.of(47.9814, 6.8809, 0);
+    private final Pose point2 = poseFactory.of(10.638, 8.7145, 180);
+    private final Pose point2Control1 = poseFactory.of(47.198, 7.5178, 0);
     private final Pose point3 = poseFactory.of(59.6099, 26.0064, 270);
     private final Pose point3Control1 = poseFactory.of(15.4382, 13.1337, 0);
     private final Pose point3Control2 = poseFactory.of(0, 19.7359, 0);
@@ -271,6 +271,7 @@ public class FlowerAuto extends LinearOpMode {
     private final Pose point5Segment2Target = poseFactory.of(61, 88, 0);
     private final Pose point6 = poseFactory.of(22.7081, 110.2794, -0.5764);
     private final Pose point6Control1 = poseFactory.of(39.235, 110.1131, 0);
+
 
     private Path path3 = path3();
     private Path path4 = path4();
@@ -322,6 +323,7 @@ public class FlowerAuto extends LinearOpMode {
                 instant(()->intake.setPower(1.0)),
                 follow(follower, path1()),
                 launcher.getShootCommand(),
+                instant(()->launcher.spinUpCustomVelocity(1235)),
 
                 // Run path 2 and intake timing together
                 parallel(
@@ -386,7 +388,7 @@ public class FlowerAuto extends LinearOpMode {
         schedule(autoRoutine(intake, parkArm, /*flowerIntake,*/ launcher));
 
         while (opModeIsActive()) {
-            OpModeStorage.autonomousEndPose = follower.pose();
+
 
             follower.update();
             Scheduler.execute();
@@ -401,7 +403,7 @@ public class FlowerAuto extends LinearOpMode {
             }
 
             telemetry.update();
-
+            if(opModeIsActive()){OpModeStorage.autonomousEndPose = follower.pose();}
             OpModeStorage.isRedAlliance = (selectedAlliance == Alliance.RED);
         }
         //OpModeStorage.autonomousEndPose = follower.pose();
