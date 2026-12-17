@@ -145,7 +145,7 @@ public class Launcher {
                 break;
 
             case RUN_RELEASE:
-                if (teleopShootTimer.milliseconds() < 2000) {
+                if (teleopShootTimer.milliseconds() < 1500) {
                     releaseN.setPosition(1.0);
                     releaseP.setPosition(0.0);
                 } else {

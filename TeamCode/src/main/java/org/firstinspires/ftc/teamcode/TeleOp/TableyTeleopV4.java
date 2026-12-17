@@ -609,9 +609,13 @@ public class TableyTeleopV4 extends LinearOpMode {
                     || Math.abs(gamepad1.left_stick_y) > 0.1
                     || Math.abs(gamepad1.right_stick_x) > 0.1;
 
-            if (launcher.getCurrentState() == Launcher.ShootState.IDLE && (!follower.isBusy() || driverMovingSticks)) {
+            if (!follower.isBusy() || driverMovingSticks) {
                 //ManualDrive.driveOrHold(follower, powers);
-                follower.manual(powers);
+                if(launcher.getCurrentState() != Launcher.ShootState.IDLE){
+                    ManualDrive.driveOrHold(follower,0.0,0.0,0.0);
+                } else {
+                    follower.manual(powers);
+                }
             }
             follower.update();
 

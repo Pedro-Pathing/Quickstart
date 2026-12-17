@@ -251,7 +251,7 @@ public class FlowerAuto extends LinearOpMode {
     private final Pose point3 = poseFactory.of(59.6099, 26.0064, 270);
     private final Pose point3Control1 = poseFactory.of(15.4382, 13.1337, 0);
     private final Pose point3Control2 = poseFactory.of(0, 19.7359, 0);
-    private final Pose point3Control3 = poseFactory.of(5.0187, 19.7341, 0);
+    private final Pose point3Control3 = poseFactory.of(9.8068, 20.7193, 0);
     private final Pose point3Control4 = poseFactory.of(21.8592, 30.2921, 0);
     private final Pose point3Control5 = poseFactory.of(56.4795, 0.9736, 0);
     private final Pose point3Segment1Start = poseFactory.of(59.6099, 26.0064, 180);

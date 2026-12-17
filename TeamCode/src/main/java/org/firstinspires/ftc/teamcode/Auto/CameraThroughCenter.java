@@ -66,9 +66,9 @@ public class CameraThroughCenter extends LinearOpMode {
     private final Pose path1Segment2Target = poseFactory.of(61.3, 86, 0);
     private final Pose point2 = poseFactory.of(58.8097, 24.0598, -138.1804);
     private final Pose point2Control1 = poseFactory.of(55.6635, 103.0433, 0);
-    private final Pose point2Control2 = poseFactory.of(72.5177, 101.6229, 0);
-    private final Pose point2Control3 = poseFactory.of(69.7453, 92.3669, 0);
-    private final Pose point2Control4 = poseFactory.of(61.3604, 70.1677, 0);
+    private final Pose point2Control2 = poseFactory.of(69.308, 101.6718, 0);
+    private final Pose point2Control3 = poseFactory.of(56.7203, 91.1366, 0);
+    private final Pose point2Control4 = poseFactory.of(57.8287, 70.2509, 0);
     private final Pose point2Control5 = poseFactory.of(64.9627, 29.565, 0);
     private final Pose point2Segment1Heading = poseFactory.of(58.8097, 24.0598, 90);
     private final Pose point2Segment2Start = poseFactory.of(58.8097, 24.0598, 90);
@@ -78,10 +78,10 @@ public class CameraThroughCenter extends LinearOpMode {
     private final Pose point3Segment1Start = poseFactory.of(14.9129, 8.9293, -135);
     private final Pose point3Segment1End = poseFactory.of(14.9129, 8.9293, 180);
     private final Pose point3Segment2Heading = poseFactory.of(14.9129, 8.9293, 180);
-    private final Pose point4 = poseFactory.of(10.6628, 8.7713, 180);
+    private final Pose point4 = poseFactory.of(10.6628, 8.9713, 180);
     private final Pose point5 = poseFactory.of(21.4558, 114.5948, 151.3385);
     private final Pose point5Control1 = poseFactory.of(16.09, 13.5407, 0);
-    private final Pose point5Control2 = poseFactory.of(2.4635, 20.6767, 0);
+    private final Pose point5Control2 = poseFactory.of(5.5591, 20.9128, 0);
     private final Pose point5Control3 = poseFactory.of(0, 18.0437, 0);
     private final Pose point5Control4 = poseFactory.of(20.5118, 33.2631, 0);
     private final Pose point5Control5 = poseFactory.of(61.2017, 3.0877, 0);
