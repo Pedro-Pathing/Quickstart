@@ -76,6 +76,12 @@ public final class TurretTracker {
         limelightVision.stop();
     }
 
+    void resetForPoseChange() {
+        inShootingZone = false;
+        endZoneAim();
+        motor.stop();
+    }
+
     public void zeroTurretEncoder() {
         motor.calibrateZero();
         endZoneAim();
