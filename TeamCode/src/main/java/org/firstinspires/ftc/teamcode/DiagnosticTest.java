@@ -694,7 +694,7 @@ public class DiagnosticTest extends OpMode {
 
         Pose currentPose = follower.pose();
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
-        robot.cargoTracker.update(drivetrainMagnitude);
+        robot.pollenTracker.update(drivetrainMagnitude);
 
         double manualTurret = 0.0;
         if (gamepad2.dpad_left && !gamepad2.dpad_right) manualTurret = Turret.DEFAULT_TURRET_POWER;
@@ -724,7 +724,7 @@ public class DiagnosticTest extends OpMode {
         telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", currentPose.x(), currentPose.y(), Math.toDegrees(currentPose.heading()));
         telemetry.addData("Flywheel", "Target=%d | Actual=%.1f", robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
         tracker.addTelemetry(telemetry);
-        robot.cargoTracker.addTelemetry(telemetry);
+        robot.pollenTracker.addTelemetry(telemetry);
     }
 
     // ── Pure Calculation Helpers (Unit-Testable) ──────────────────

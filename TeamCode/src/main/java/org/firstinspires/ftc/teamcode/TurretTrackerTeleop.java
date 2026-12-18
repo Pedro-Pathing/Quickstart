@@ -50,7 +50,7 @@ import java.util.Locale;
  *   <li><b>Left Bumper</b>: Stop shooter (also disables auto-RPM)</li>
  *   <li><b>Right Bumper</b>: Open gate &amp; feed/shoot artifacts</li>
  *   <li><b>Right Trigger / Left Trigger</b>: Intake forward / reverse</li>
- *   <li><b>Back</b>: Clear cargo queue</li>
+ *   <li><b>Back</b>: Clear the estimated pollen count</li>
  * </ul>
  * </p>
  */
@@ -175,7 +175,6 @@ public class TurretTrackerTeleop extends OpMode {
     @Override
     public void start() {
         shootIntervalTimer.reset();
-        robot.cargoTracker.resetPowerMonitor();
         tracker.cancelReturnToZero();
         // Keep the original 0° starting position captured during init() (do not re-zero here)
         tracker.setAutoFieldHalfSwitchEnabled(pinpointLocalizer != null);
@@ -340,7 +339,7 @@ public class TurretTrackerTeleop extends OpMode {
                 autoTrackEnabled ? "ON" : "OFF",
                 autoFlywheelEnabled ? "ON" : "OFF");
         tracker.addTelemetry(telemetry);
-        robot.cargoTracker.addTelemetry(telemetry);
+        robot.pollenTracker.addTelemetry(telemetry);
         telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
                 robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
         telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
@@ -431,17 +430,17 @@ public class TurretTrackerTeleop extends OpMode {
             tracker.update(autoTrackEnabled, autoFlywheelEnabled, manualTurretPower);
         }
 
-        // ------------------ VOLTAGE CARGO TRACKER & POWER DRAIN MONITOR ------------------
+        // ------------------ POLLEN TRACKER ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
-        robot.cargoTracker.update(drivetrainMagnitude);
+        robot.pollenTracker.update(drivetrainMagnitude);
 
-        if (robot.cargoTracker.checkAndClearFullCapacityAlert()) {
+        if (robot.pollenTracker.checkAndClearFullCapacityAlert()) {
             gamepad1.rumble(300);
             gamepad2.rumble(300);
         }
 
         if (gamepad2.back) {
-            robot.cargoTracker.clear();
+            robot.pollenTracker.clear();
         }
 
         // ------------------ FLOWER ARM ------------------
@@ -476,8 +475,8 @@ public class TurretTrackerTeleop extends OpMode {
         // ------------------ INTAKE & FEEDER CONTROLS ------------------
         if (gamepad2.right_bumper) {
             robot.intake.shootArtifacts();
-            if (shootIntervalTimer.milliseconds() > 450 && !robot.cargoTracker.isEmpty()) {
-                robot.cargoTracker.popShooterCargo();
+            if (shootIntervalTimer.milliseconds() > 450 && !robot.pollenTracker.isEmpty()) {
+                robot.pollenTracker.removePollen();
                 shootIntervalTimer.reset();
             }
             gamepad1.rumble(500);
@@ -515,7 +514,7 @@ public class TurretTrackerTeleop extends OpMode {
             try { robot.shooter.stopShoot(); } catch (Exception ignored) {}
             try { robot.intake.stopIntake(); } catch (Exception ignored) {}
             try { robot.turret.stop(); } catch (Exception ignored) {}
-            try { robot.cargoTracker.clear(); } catch (Exception ignored) {}
+            try { robot.pollenTracker.clear(); } catch (Exception ignored) {}
             try { robot.gate.close(); } catch (Exception ignored) {}
         }
     }

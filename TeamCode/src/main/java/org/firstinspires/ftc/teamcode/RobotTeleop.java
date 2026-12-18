@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /**
  * Standard Robot TeleOp for FTC using Pedro Pathing 3.
  * Handles robot driving, shooter motor control, intake, rapid fire sequences,
- * and voltage-based cargo tracking.
+ * and voltage-based pollen tracking.
  */
 @TeleOp(name = "RobotTeleop", group = "Competition")
 public class RobotTeleop extends OpMode {
@@ -62,7 +62,6 @@ public class RobotTeleop extends OpMode {
     @Override
     public void start() {
         timer.reset();
-        robot.cargoTracker.resetPowerMonitor();
         if (powerMonitor != null) powerMonitor.start();
     }
 
@@ -89,19 +88,19 @@ public class RobotTeleop extends OpMode {
         Pose currentPose = follower.pose();
         double distanceToGoal = robot.getDistanceFromGoal(follower);
 
-        // ------------------ VOLTAGE CARGO TRACKER & POWER DRAIN MONITOR ------------------
+        // ------------------ POLLEN TRACKER ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
-        robot.cargoTracker.update(drivetrainMagnitude);
+        robot.pollenTracker.update(drivetrainMagnitude);
 
-        // Alert drivers when reaching maximum capacity (4/4 balls)
-        if (robot.cargoTracker.checkAndClearFullCapacityAlert()) {
+        // Alert drivers when reaching maximum capacity (4/4 pollen)
+        if (robot.pollenTracker.checkAndClearFullCapacityAlert()) {
             gamepad1.rumble(300);
             gamepad2.rumble(300);
         }
 
-        // Manual cargo queue reset override (Back on Gamepad 2)
+        // Reset estimated pollen count (Back on Gamepad 2)
         if (gamepad2.back) {
-            robot.cargoTracker.clear();
+            robot.pollenTracker.clear();
         }
 
         // ------------------ FLOWER ARM ------------------
@@ -159,8 +158,8 @@ public class RobotTeleop extends OpMode {
         // ------------------ INTAKE & FEEDER CONTROLS ------------------
         if (isRapidFireOn) {
             robot.intake.shootArtifacts();
-            if (shootIntervalTimer.milliseconds() > 450 && !robot.cargoTracker.isEmpty()) {
-                robot.cargoTracker.popShooterCargo();
+            if (shootIntervalTimer.milliseconds() > 450 && !robot.pollenTracker.isEmpty()) {
+                robot.pollenTracker.removePollen();
                 shootIntervalTimer.reset();
             }
             gamepad1.rumble(500);
@@ -169,15 +168,15 @@ public class RobotTeleop extends OpMode {
             if (rapidTimer.milliseconds() >= 5750) {
                 robot.shooter.stopFlyWheel();
                 robot.intake.intakeStop();
-                robot.cargoTracker.clear();
+                robot.pollenTracker.clear();
                 isRapidFireOn = false;
             }
         } else if (gamepad2.right_bumper) {
             // Manual Shooting Feed (Right Bumper): wait for flywheel speed before feeding.
             if (robot.shooter.reachedSpeed()) {
                 robot.intake.shootArtifacts();
-                if (shootIntervalTimer.milliseconds() > 450 && !robot.cargoTracker.isEmpty()) {
-                    robot.cargoTracker.popShooterCargo();
+                if (shootIntervalTimer.milliseconds() > 450 && !robot.pollenTracker.isEmpty()) {
+                    robot.pollenTracker.removePollen();
                     shootIntervalTimer.reset();
                 }
                 gamepad1.rumble(500);
@@ -198,7 +197,7 @@ public class RobotTeleop extends OpMode {
 
         // ------------------ TELEMETRY ------------------
         robot.shooter.shooterLightUpdate();
-        robot.cargoTracker.addTelemetry(telemetry);
+        robot.pollenTracker.addTelemetry(telemetry);
         telemetry.addData("Alliance", Robot.currentAlliance);
         int shooterTarget = robot.shooter.getCurrentRPM();
         double shooterVelocity = robot.shooter.shooterMotor.getVelocity();
@@ -227,7 +226,7 @@ public class RobotTeleop extends OpMode {
             robot.shooter.stopShoot();
             robot.intake.stopIntake();
             robot.turret.stop();
-            robot.cargoTracker.clear();
+            robot.pollenTracker.clear();
             robot.gate.close();
         } finally {
             if (powerMonitor != null) powerMonitor.stop();

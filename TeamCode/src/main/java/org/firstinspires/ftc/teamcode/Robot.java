@@ -34,7 +34,7 @@ public class Robot {
     public Intake intake;
     public Shooter shooter;
     public Turret turret;
-    public VoltageCargoTracker cargoTracker;
+    public PollenTracker pollenTracker;
     public Gate gate;
     public Limelight3A limelight;
 
@@ -50,7 +50,7 @@ public class Robot {
         this.intake = new Intake(hardwareMap);
         this.shooter = new Shooter(hardwareMap);
         this.turret = new Turret(hardwareMap);
-        this.cargoTracker = new VoltageCargoTracker(hardwareMap, this.intake);
+        this.pollenTracker = new PollenTracker(hardwareMap, this.intake);
         this.gate = new Gate(hardwareMap);
         this.shootTimer = new Timer();
 
@@ -86,10 +86,6 @@ public class Robot {
         double dx = current_goal_x - follower.pose().x();
         double dy = current_goal_y - follower.pose().y();
         return Math.hypot(dx, dy);
-    }
-
-    public double getBatteryVoltage() {
-        return cargoTracker != null ? cargoTracker.getBatteryVoltage() : 12.0;
     }
 
     public boolean autonShootByDistance(Follower follower, long timeoutMs, double distance) {
