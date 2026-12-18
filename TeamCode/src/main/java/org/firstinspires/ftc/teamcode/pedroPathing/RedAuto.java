@@ -33,8 +33,11 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * so the angles mean the same thing here as in that teleop. The turret must start within ±65° of
  * that zero (the range where the 2.75:1 encoder reading is unique).
  */
-@Autonomous(name = "Red Auto", group = "Competition", preselectTeleOp = "TurretTrackerTeleop")
+@Autonomous(name = "Red Auto", group = "Competition", preselectTeleOp = "RobotTeleop")
 public class RedAuto extends OpMode {
+
+    // Enable detailed Driver Station telemetry for this OpMode when debugging.
+    private static final boolean ENABLE_DEBUG_TELEMETRY = false;
 
     private static final PoseFactory PF = PoseFactory.degrees();
     private static final String ALLIANCE = "RED";
@@ -131,6 +134,8 @@ public class RedAuto extends OpMode {
     @Override
     public void init() {
         Robot.updateAlliance(ALLIANCE);
+        Robot.lastKnownPose = null;
+        Robot.lastKnownTurretAngleDeg = Double.NaN;
         stateTimer = new Timer();
         robot = new Robot(hardwareMap, telemetry);
         try {
@@ -154,7 +159,7 @@ public class RedAuto extends OpMode {
             telemetry.addLine("WARNING: turretEncoder NOT FOUND - turret will not aim");
         } else if (!turretZeroLoaded) {
             telemetry.addLine("WARNING: no turretZero.txt - run Turret Encoder Test and press X to set 0. Turret will not aim");
-        } else {
+        } else if (ENABLE_DEBUG_TELEMETRY) {
             telemetry.addData("Turret angle", "%.1f° (must be within ±65° of 0)", getTurretDeg());
         }
         telemetry.update();
@@ -176,13 +181,17 @@ public class RedAuto extends OpMode {
         if (flowerArm != null) flowerArm.update();
         updateTurret();
 
-        if (flowerArm != null) flowerArm.addTelemetry(telemetry);
-        telemetry.addData("State", "%s (%.0f ms)", state, stateTimer.milliseconds());
-        telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
-                robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
-        telemetry.addData("Turret", "angle=%.1f° | target=%.1f° | onTarget=%s",
-                getTurretDeg(), turretTargetDeg, turretOnTarget);
+        telemetry.addData("Alliance", ALLIANCE);
+        telemetry.addData("State", state);
+        if (ENABLE_DEBUG_TELEMETRY) {
+            if (flowerArm != null) flowerArm.addTelemetry(telemetry);
+            telemetry.addData("State time", "%.0f ms", stateTimer.milliseconds());
+            telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
+            telemetry.addData("Shooter Speed", "target=%d | actual=%.1f",
+                    robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
+            telemetry.addData("Turret", "angle=%.1f° | target=%.1f° | onTarget=%s",
+                    getTurretDeg(), turretTargetDeg, turretOnTarget);
+        }
         telemetry.update();
     }
 
@@ -383,6 +392,8 @@ public class RedAuto extends OpMode {
     public void stop() {
         if (flowerArm != null) flowerArm.stop();
         if (follower != null) Robot.lastKnownPose = follower.pose();
+        Robot.lastKnownTurretAngleDeg = turretEncoder != null && turretZeroLoaded
+                ? getTurretDeg() : Double.NaN;
         if (robot != null) {
             robot.intake.stopIntake();
             robot.gate.close();
