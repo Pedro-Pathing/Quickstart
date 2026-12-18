@@ -9,7 +9,6 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
-import java.util.Locale;
 
 /**
  * Competition TeleOp powered by Limelight-only {@link TurretTracker} with integrated MelonBotics
@@ -56,6 +55,9 @@ import java.util.Locale;
  */
 @TeleOp(name = "TurretTrackerTeleop", group = "Competition")
 public class TurretTrackerTeleop extends OpMode {
+
+    // Enable detailed Driver Station telemetry for this OpMode when debugging.
+    private static final boolean ENABLE_DEBUG_TELEMETRY = false;
 
     // ------------------ LIVE TUNING STEPS ------------------
     private static final double STATIC_OFFSET_STEP_DEG = 0.5;
@@ -145,7 +147,7 @@ public class TurretTrackerTeleop extends OpMode {
 
         flowerArm = FlowerArm.tryCreate(hardwareMap);
 
-        showPipelineTelemetry();
+        showTelemetry(true);
     }
 
     @Override
@@ -169,7 +171,7 @@ public class TurretTrackerTeleop extends OpMode {
             tracker.update(false, false, 0.0);
         }
 
-        showPipelineTelemetry();
+        showTelemetry(true);
     }
 
     @Override
@@ -316,35 +318,23 @@ public class TurretTrackerTeleop extends OpMode {
         return changed;
     }
 
-    private void showPipelineTelemetry() {
-        telemetry.addLine("=== CHANGE PIPELINE (GAMEPAD 1) ===");
-        telemetry.addData("ACTIVE PIPELINE", getActiveHiveLabel());
-        telemetry.addData("Desired AprilTag Detected", tracker != null && tracker.isTargetVisible());
-        telemetry.addData("Turret / Mode", tracker != null
-                ? String.format(Locale.US, "ang=%.1f°/±%.0f° | err=%.1f° | pwr=%.2f | PP=%s | %s",
-                        tracker.getTurretAngleDeg(),
-                        tracker.getTurretLimitDeg(),
-                        tracker.getAimErrorDeg(),
-                        tracker.getCommandedTurretPower(),
-                        pinpointLocalizer != null ? "ON" : "OFF",
-                        tracker.getTrackingStatus())
-                : "INIT");
-        telemetry.addLine("Cross    (X)  = RED  Hive 1 (Pipe 0)");
-        telemetry.addLine("Square   ([]) = RED  Hive 2 (Pipe 4)");
-        telemetry.addLine("Triangle (/\\) = BLUE Hive 1 (Pipe 2)");
-        telemetry.addLine("Circle   (O)  = BLUE Hive 2 (Pipe 3)");
-        /* --- Other telemetry commented out for now ---
-        telemetry.addData("Active Hive", "%s | AutoTrack=%s | AutoRPM=%s",
-                getActiveHiveLabel(),
-                autoTrackEnabled ? "ON" : "OFF",
-                autoFlywheelEnabled ? "ON" : "OFF");
-        tracker.addTelemetry(telemetry);
+    private void showTelemetry(boolean initializing) {
+        telemetry.addData("Alliance / Hive", getActiveHiveLabel());
+        telemetry.addData("Turret", tracker.getTrackingStatus());
         robot.pollenTracker.addTelemetry(telemetry);
-        telemetry.addData("Shooter RPM", "target=%d | actual=%.1f",
-                robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
-        telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
-        */
-        if (flowerArm != null) flowerArm.addTelemetry(telemetry);
+        telemetry.addData("Shooter", robot.shooter.getCurrentRPM() == 0 ? "OFF"
+                : robot.shooter.reachedSpeed() ? "READY" : "SPINNING UP");
+
+        if (initializing) {
+            telemetry.addLine("G1 A/X selects Red CELL | Y/B selects Blue CELL");
+        }
+        if (ENABLE_DEBUG_TELEMETRY) {
+            tracker.addTelemetry(telemetry);
+            telemetry.addData("Assist", "auto track=%s | auto flywheel=%s | Pinpoint=%s",
+                    autoTrackEnabled, autoFlywheelEnabled, pinpointLocalizer != null);
+            if (flowerArm != null) flowerArm.addTelemetry(telemetry);
+            telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
+        }
         telemetry.update();
     }
 
@@ -489,9 +479,9 @@ public class TurretTrackerTeleop extends OpMode {
             robot.intake.stopIntake();
         }
 
-        // ------------------ TELEMETRY (PIPELINE & TAG DETECTION ONLY FOR NOW) ------------------
+        // ------------------ TELEMETRY ------------------
         robot.shooter.shooterLightUpdate();
-        showPipelineTelemetry();
+        showTelemetry(false);
     }
 
     @Override

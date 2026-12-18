@@ -15,6 +15,9 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 @TeleOp(name = "RobotTeleop", group = "Competition")
 public class RobotTeleop extends OpMode {
 
+    // Enable detailed Driver Station telemetry for this OpMode when debugging.
+    private static final boolean ENABLE_DEBUG_TELEMETRY = false;
+
     private Timer timer;
     private Timer rapidTimer;
     private Timer shootIntervalTimer;
@@ -54,7 +57,6 @@ public class RobotTeleop extends OpMode {
             powerMonitor = new TeleOpPowerMonitor(hardwareMap, flowerArm);
         }
 
-        telemetry.addLine("RobotTeleop Initialized - Pedro Pathing 3");
         telemetry.addData("Alliance", Robot.currentAlliance);
         telemetry.update();
     }
@@ -84,9 +86,6 @@ public class RobotTeleop extends OpMode {
         // In Pedro 3, manual drive powers are fed directly to follower.manual()
         follower.manual(yInput * powerScale, xInput * powerScale, turnInput * powerScale);
         follower.update();
-
-        Pose currentPose = follower.pose();
-        double distanceToGoal = robot.getDistanceFromGoal(follower);
 
         // ------------------ POLLEN TRACKER ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
@@ -200,22 +199,25 @@ public class RobotTeleop extends OpMode {
         robot.pollenTracker.addTelemetry(telemetry);
         telemetry.addData("Alliance", Robot.currentAlliance);
         int shooterTarget = robot.shooter.getCurrentRPM();
-        double shooterVelocity = robot.shooter.shooterMotor.getVelocity();
-        telemetry.addData("Shooter Target RPM", shooterTarget);
-        telemetry.addData("Shooter Current RPM", "%.1f", shooterVelocity);
-        telemetry.addData("Shooter Ready", robot.shooter.reachedSpeed());
-        telemetry.addData("RPM Trim", "G2 L-stick: -10 | R-stick: +10");
+        telemetry.addData("Shooter", shooterTarget == 0 ? "OFF"
+                : robot.shooter.reachedSpeed() ? "READY" : "SPINNING UP");
+        double shooterVelocity = ENABLE_DEBUG_TELEMETRY || powerMonitor != null
+                ? robot.shooter.getVelocity() : Double.NaN;
         if (powerMonitor != null) {
             powerMonitor.sample(shooterTarget, shooterVelocity);
             telemetry.addData("Power log", powerMonitor.status());
         }
-        flowerArm.addTelemetry(telemetry);
-        telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
-        telemetry.addData("Rapid Fire Active", isRapidFireOn);
-        telemetry.addData("Turret Power", "%.2f", robot.turret.getPower());
-        telemetry.addData("Turret Position", robot.turret.getCurrentPosition());
-        telemetry.addData("Goal Distance", "%.1f in", distanceToGoal);
-        telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", currentPose.x(), currentPose.y(), Math.toDegrees(currentPose.heading()));
+        if (ENABLE_DEBUG_TELEMETRY) {
+            telemetry.addData("Shooter Speed", "target=%d | actual=%.1f", shooterTarget, shooterVelocity);
+            telemetry.addData("RPM Trim", "G2 L-stick -10 | R-stick +10");
+            flowerArm.addTelemetry(telemetry);
+            telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
+            telemetry.addData("Rapid Fire Active", isRapidFireOn);
+            telemetry.addData("Turret", "power=%.2f | position=%d", robot.turret.getPower(), robot.turret.getCurrentPosition());
+            Pose pose = follower.pose();
+            telemetry.addData("Goal Distance", "%.1f in", robot.getDistanceFromGoal(follower));
+            telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
+        }
         telemetry.update();
     }
 

@@ -189,7 +189,6 @@ public class PollenTracker {
 
     public synchronized void addTelemetry(Telemetry telemetry) {
         if (telemetry == null) return;
-        telemetry.addData("Estimated Pollen", "%d/%d", count, MAX_CAPACITY);
-        if (isFull()) telemetry.addLine("Pollen capacity reached");
+        telemetry.addData("Estimated Pollen", count);
     }
 }
