@@ -4,6 +4,7 @@ import java.util.Collections;
 
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
@@ -40,7 +41,7 @@ public final class TurretTracker {
 
     private HiveFieldMap.Hive zoneHive;
     private boolean inShootingZone;
-    private boolean zoneVisionActive;
+    private AimMode activeMode = AimMode.OFF;
     private long zoneVisionStartedMs;
     private double chassisSpeed = Double.NaN;
     private double chassisTurnSpeed = Double.NaN;
@@ -53,9 +54,19 @@ public final class TurretTracker {
     private long visionAlignedSinceMs;
 
     public TurretTracker(Robot robot, double initialTurretAngle) {
-        limelightVision = new LimelightVision(robot.limelight, robot.hardwareMap, Robot.LIMELIGHT_NAME);
-        motor = new TurretAngleController(robot.hardwareMap, robot.turret, initialTurretAngle);
-        shooter = robot.shooter;
+        this(new LimelightVision(robot.limelight, robot.hardwareMap, Robot.LIMELIGHT_NAME),
+                new TurretAngleController(robot.hardwareMap, robot.turret, initialTurretAngle), robot.shooter);
+    }
+
+    TurretTracker(HardwareMap hardwareMap) {
+        this(new LimelightVision(hardwareMap),
+                new TurretAngleController(hardwareMap, new Turret(hardwareMap)), null);
+    }
+
+    private TurretTracker(LimelightVision vision, TurretAngleController motor, Shooter shooter) {
+        this.limelightVision = vision;
+        this.motor = motor;
+        this.shooter = shooter;
     }
 
     public void stop() {
@@ -94,16 +105,18 @@ public final class TurretTracker {
         return trackingStatus;
     }
 
+    public enum AimMode { OFF, PINPOINT_ONLY, PINPOINT_AND_LIMELIGHT }
+
     /** Driver inputs for the zone-gated TeleOp update. */
     public static final class Inputs {
         final boolean blueAlliance;
-        final boolean autoAim;
+        final AimMode mode;
         final boolean autoFlywheel;
         final double manualPower;
 
-        public Inputs(boolean blueAlliance, boolean autoAim, boolean autoFlywheel, double manualPower) {
+        public Inputs(boolean blueAlliance, AimMode mode, boolean autoFlywheel, double manualPower) {
             this.blueAlliance = blueAlliance;
-            this.autoAim = autoAim;
+            this.mode = mode;
             this.autoFlywheel = autoFlywheel;
             this.manualPower = manualPower;
         }
@@ -148,7 +161,7 @@ public final class TurretTracker {
             motor.returnToZero(ZONE_COARSE_POWER, ZONE_POWER_CHANGE_PER_SEC, controlDt);
             trackingStatus = motor.isReturningToZero() ? "RETURNING TO ZERO" : "ZEROED";
         } else {
-            updateAutomaticZoneAim(inputs.autoAim, hasPose, nowMs, controlDt);
+            updateAutomaticZoneAim(inputs.mode, hasPose, nowMs, controlDt);
         }
 
         double distance = lockedOnTarget && latestVisionReading.distanceInches > 1.0
@@ -161,15 +174,20 @@ public final class TurretTracker {
         }
     }
 
-    private void updateAutomaticZoneAim(boolean autoAim, boolean hasPose, long nowMs, double dt) {
-        boolean canPreAim = zoneVisionActive
-                ? chassisSpeed <= 18.0 && chassisTurnSpeed <= 45.0
-                : chassisSpeed <= 14.0 && chassisTurnSpeed <= 35.0;
+    static boolean withinPreAimSpeed(double speed, double turnSpeed, boolean alreadyAiming) {
+        // Require a slower speed to start than to continue, so small fluctuations do not chatter.
+        return alreadyAiming ? speed <= 18.0 && turnSpeed <= 45.0
+                : speed <= 14.0 && turnSpeed <= 35.0;
+    }
+
+    private void updateAutomaticZoneAim(AimMode mode, boolean hasPose, long nowMs, double dt) {
         String holdReason = null;
-        if (!autoAim) holdReason = "AUTO AIM OFF";
+        if (mode == AimMode.OFF) holdReason = "AUTO AIM OFF";
         else if (!hasPose) holdReason = "NO PINPOINT POSE";
         else if (!inShootingZone) holdReason = "OUTSIDE SHOOTING ZONE";
-        else if (!canPreAim) holdReason = "CHASSIS MOVING";
+        else if (!withinPreAimSpeed(chassisSpeed, chassisTurnSpeed, activeMode != AimMode.OFF)) {
+            holdReason = "CHASSIS MOVING";
+        }
         else if (Math.abs(pinpointHiveAngleRelRobotDeg) > TurretAngleController.SOFT_LIMIT_DEG
                 || motor.atHardLimit()) {
             holdReason = "TURN CHASSIS TOWARD HIVE";
@@ -180,14 +198,19 @@ public final class TurretTracker {
             return;
         }
 
-        if (!zoneVisionActive) {
-            limelightVision.start(zoneHive.pipeline);
-            zoneVisionActive = true;
-            zoneVisionStartedMs = nowMs;
+        if (mode != activeMode) {
+            endZoneAim();
+            activeMode = mode;
+            if (mode == AimMode.PINPOINT_AND_LIMELIGHT) {
+                limelightVision.start(zoneHive.pipeline);
+                zoneVisionStartedMs = nowMs;
+            }
             motor.stop();
         }
-        latestVisionReading = limelightVision.update(
-                motor.angle(), zoneHive, zoneVisionStartedMs, MAX_VISION_FRAME_AGE_MS);
+        if (mode == AimMode.PINPOINT_AND_LIMELIGHT) {
+            latestVisionReading = limelightVision.update(
+                    motor.angle(), zoneHive, zoneVisionStartedMs, MAX_VISION_FRAME_AGE_MS);
+        }
 
         boolean nearStop = zoneStillSinceMs == 0
                 ? chassisSpeed <= 3.0 && chassisTurnSpeed <= 8.0
@@ -207,6 +230,25 @@ public final class TurretTracker {
             zoneStillSinceMs = nowMs;
             stoppedPinpointTarget = pinpointHiveAngleRelRobotDeg;
         }
+        if (activeMode == AimMode.PINPOINT_AND_LIMELIGHT && updateFineAim(nowMs, dt)) {
+            return;
+        }
+
+        boolean coarseAligned = Math.abs(motor.angle() - stoppedPinpointTarget) <= COARSE_TOLERANCE_DEG;
+        stoppedPreAimDone |= coarseAligned || nowMs - zoneStillSinceMs >= STOPPED_PRE_AIM_TIMEOUT_MS;
+        if (stoppedPreAimDone) {
+            if (activeMode == AimMode.PINPOINT_ONLY) {
+                brakeZoneAim(coarseAligned ? "PINPOINT ON TARGET" : "HOLD: PINPOINT AIM INCOMPLETE");
+            } else {
+                brakeZoneAim("HOLD: WAITING FOR HIVE TAG");
+            }
+        } else {
+            aimAtZoneTarget(stoppedPinpointTarget, COARSE_TOLERANCE_DEG, ZONE_COARSE_POWER, dt);
+            trackingStatus = "FINISHING PINPOINT AIM";
+        }
+    }
+
+    private boolean updateFineAim(long nowMs, double dt) {
         if (Math.abs(motor.velocity()) > 10.0) {
             turretStillSinceMs = 0;
         } else if (turretStillSinceMs == 0) {
@@ -237,7 +279,7 @@ public final class TurretTracker {
             // Brake at the current orientation. Resume only from a newly settled observation.
             fineAimTarget = Double.NaN;
             brakeZoneAim("HOLD: NO FRESH HIVE TAG");
-            return;
+            return true;
         }
         if (Double.isFinite(fineAimTarget)) {
             stoppedPreAimDone = true;
@@ -251,17 +293,10 @@ public final class TurretTracker {
                 visionAlignedSinceMs = 0;
             }
             trackingStatus = lockedOnTarget ? "AIM LOCKED" : "LIMELIGHT FINE AIM";
-            return;
+            return true;
         }
 
-        stoppedPreAimDone |= Math.abs(motor.angle() - stoppedPinpointTarget) <= COARSE_TOLERANCE_DEG
-                || nowMs - zoneStillSinceMs >= STOPPED_PRE_AIM_TIMEOUT_MS;
-        if (stoppedPreAimDone) {
-            brakeZoneAim("HOLD: WAITING FOR HIVE TAG");
-        } else {
-            aimAtZoneTarget(stoppedPinpointTarget, COARSE_TOLERANCE_DEG, ZONE_COARSE_POWER, dt);
-            trackingStatus = "FINISHING PINPOINT AIM";
-        }
+        return false;
     }
 
     private void aimAtZoneTarget(double target, double tolerance, double powerLimit, double dt) {
@@ -279,11 +314,11 @@ public final class TurretTracker {
     }
 
     private void endZoneAim() {
-        if (zoneVisionActive) {
+        if (activeMode == AimMode.PINPOINT_AND_LIMELIGHT) {
             limelightVision.pause();
-            zoneVisionActive = false;
             latestVisionReading = NO_READING;
         }
+        activeMode = AimMode.OFF;
         resetZoneAcquisition();
     }
 
@@ -303,7 +338,12 @@ public final class TurretTracker {
         telemetry.addData("Aim", "Pinpoint %.1f° at %.1f in | turret %.1f° to %.1f° | power %.2f",
                 pinpointHiveAngleRelRobotDeg, pinpointDistanceInches,
                 motor.angle(), targetTurretAngleDeg, motor.power());
-        limelightVision.addTelemetry(telemetry);
+        if (zoneHive != null) {
+            telemetry.addData("HIVE", "%s | pipeline %d", zoneHive.label, zoneHive.pipeline);
+        }
+        if (activeMode == AimMode.PINPOINT_AND_LIMELIGHT) {
+            limelightVision.addTelemetry(telemetry);
+        }
     }
 
     static int computeDistanceAdjustedRpm(double distanceIn) {

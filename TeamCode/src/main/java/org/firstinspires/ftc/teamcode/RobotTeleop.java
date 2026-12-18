@@ -276,9 +276,10 @@ public class RobotTeleop extends OpMode {
             autoAimAvailable = PinpointHiveTracker.hasFieldPose(pose);
             awaitingInitialPinpointPose = false;
         }
+        TurretTracker.AimMode mode = autoAimAvailable && autoAim
+                ? TurretTracker.AimMode.PINPOINT_AND_LIMELIGHT : TurretTracker.AimMode.OFF;
         turretTracker.update(pose, pose == null ? null : follower.velocity(),
-                new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance),
-                        autoAimAvailable && autoAim, false, manualPower));
+                new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), mode, false, manualPower));
     }
 
     @Override

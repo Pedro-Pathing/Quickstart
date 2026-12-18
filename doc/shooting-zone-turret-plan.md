@@ -1,6 +1,23 @@
 # BIOBUZZ TeleOp turret tracking plan
 
-**Status** — Deferred until the team is ready to test on the robot. The prototype is saved locally on `codex/shooting-zone-turret-tracker` at `a45be5f`. It provides a separate **Shooting Zone Turret TeleOp** in the Driver Station’s **Test** group. TeamCode compiled and all 26 targeted tests passed. The prototype still needs field validation.
+## Current field test
+
+Select **Turret Tracking Test** in the Driver Hub’s **Test** group. During INIT, Gamepad 1 X selects Red and Y selects Blue. D-pad Left chooses the low-Y fence start at `(60, 12, 90°)`, and Right chooses the high-Y start at `(84, 132, 270°)`. Place the robot at the displayed pose facing into the field, with the turret near its forward zero. Back saves forward zero when the turret is physically centered.
+
+After Play, Gamepad 1 A selects Pinpoint only, B selects Pinpoint plus Limelight, and X turns tracking off. Drive with the normal sticks and hold RT for slow drive. D-pad Left and Right jog the turret, and Down centers it. The test starts with aiming off and uses the competition tracker. The readout shows the field pose, zone, chassis speeds, HIVE, and turret target and power. While Limelight is polling it also shows the requested pipeline and visible tag.
+
+The tracker measures the robot’s Pinpoint pose in Pedro inches. Both alliances use the same two shooting strips, one and a half 24-inch tiles deep. In `HiveFieldMap.java`, change `FENCE_DEPTH_TILES` to adjust the depth of both strips. With `1.5` tiles, the rectangles are `{0, 0, 144, 36}` and `{0, 108, 144, 144}`. Edit `SHOOTING_ZONES` directly to give a strip different X limits or replace it with smaller rectangles. Each row is `{min X, min Y, max X, max Y}`. `ZONE_ENTRY_MARGIN_IN` requires the robot pose to be 2 inches inside before entering and retains aim until the actual boundary is crossed.
+
+| Motion condition | Current limits |
+| --- | --- |
+| Start or resume automatic pre-aim | At or below 14 in/s and 35°/s |
+| Continue pre-aim | At or below 18 in/s and 45°/s |
+| Begin settling for Limelight fine aim | At or below 3 in/s and 8°/s for the start of a 250 ms settling interval |
+| Leave the near-stop state | Above 5 in/s or 12°/s |
+
+## Archived prototype
+
+The earlier prototype is saved locally on `codex/shooting-zone-turret-tracker` at `a45be5f`. Its feeder and acquisition design is recorded below.
 
 ## Design
 

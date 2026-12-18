@@ -26,13 +26,32 @@ public class TurretTrackerLogicTest {
     }
 
     @Test
-    public void fenceZoneRequiresAnEntryMarginButExitsAtTheBoundary() {
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 12, 0), false));
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 132, 0), false));
+    public void fenceZonesCoverOneAndAHalfTilesOnBothSides() {
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 30, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 114, 0), false));
         assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 72, 0), true));
-        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 23, 0), false));
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 23, 0), true));
-        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 24.1, 0), true));
+
+        // New entry is inset by 2 in. Exit uses the full 36 in depth.
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 34, 0), false));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 35, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 36, 0), true));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 36.1, 0), true));
+
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 110, 0), false));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 109, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 108, 0), true));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 107.9, 0), true));
+    }
+
+    @Test
+    public void preAimUsesBothTranslationAndRotationWithHysteresis() {
+        assertTrue(TurretTracker.withinPreAimSpeed(14.0, 35.0, false));
+        assertFalse(TurretTracker.withinPreAimSpeed(15.0, 0.0, false));
+        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 40.0, false));
+        assertTrue(TurretTracker.withinPreAimSpeed(18.0, 45.0, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(18.1, 0.0, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 45.1, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(Double.NaN, 0.0, true));
     }
 
     @Test
