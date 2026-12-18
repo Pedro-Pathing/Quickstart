@@ -123,7 +123,7 @@ public class TurretTrackerTeleop extends OpMode {
         prevGp1Back = gamepad1.back;
 
         tracker.update(readPinpointPoseSafe(), null,
-                new TurretTracker.Inputs(blueAllianceSelected, false, false, 0.0));
+                new TurretTracker.Inputs(blueAllianceSelected, TurretTracker.AimMode.OFF, false, 0.0));
 
         showTelemetry(true);
     }
@@ -273,8 +273,10 @@ public class TurretTrackerTeleop extends OpMode {
 
         Pose pose = readPinpointPoseSafe();
         Velocity velocity = pose == null ? null : pinpointLocalizer.velocity();
+        TurretTracker.AimMode mode = autoTrackEnabled
+                ? TurretTracker.AimMode.PINPOINT_AND_LIMELIGHT : TurretTracker.AimMode.OFF;
         tracker.update(pose, velocity,
-                new TurretTracker.Inputs(blueAllianceSelected, autoTrackEnabled, autoFlywheelEnabled, manualTurretPower));
+                new TurretTracker.Inputs(blueAllianceSelected, mode, autoFlywheelEnabled, manualTurretPower));
 
         // ------------------ POLLEN TRACKER ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;

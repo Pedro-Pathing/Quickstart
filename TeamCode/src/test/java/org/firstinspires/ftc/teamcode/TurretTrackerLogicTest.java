@@ -9,6 +9,15 @@ import static org.junit.Assert.*;
 public class TurretTrackerLogicTest {
 
     @Test
+    public void zeroOrMissingPoseCannotEnableFieldTracking() {
+        assertFalse(PinpointHiveTracker.hasFieldPose(null));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(0.0, 0.0, 0.0)));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(0.0, 0.0, 2.0 * Math.PI)));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(Double.NaN, 8.0, 0.0)));
+        assertTrue(PinpointHiveTracker.hasFieldPose(new Pose(56.0, 8.0, Math.PI / 2.0)));
+    }
+
+    @Test
     public void fieldHalfSelectsThePipelineForTheSameAlliance() {
         assertEquals(Robot.PIPELINE_ID_RED, HiveFieldMap.select(false, 12.0).pipeline);
         assertEquals(Robot.PIPELINE_ID_RED_2, HiveFieldMap.select(false, 132.0).pipeline);
@@ -17,13 +26,32 @@ public class TurretTrackerLogicTest {
     }
 
     @Test
-    public void fenceZoneRequiresAnEntryMarginButExitsAtTheBoundary() {
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 12, 0), false));
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 132, 0), false));
+    public void fenceZonesCoverOneAndAHalfTilesOnBothSides() {
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 30, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 114, 0), false));
         assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 72, 0), true));
-        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 23, 0), false));
-        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 23, 0), true));
-        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 24.1, 0), true));
+
+        // New entry is inset by 2 in. Exit uses the full 36 in depth.
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 34, 0), false));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 35, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 36, 0), true));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 36.1, 0), true));
+
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 110, 0), false));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 109, 0), false));
+        assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 108, 0), true));
+        assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 107.9, 0), true));
+    }
+
+    @Test
+    public void preAimUsesBothTranslationAndRotationWithHysteresis() {
+        assertTrue(TurretTracker.withinPreAimSpeed(14.0, 35.0, false));
+        assertFalse(TurretTracker.withinPreAimSpeed(15.0, 0.0, false));
+        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 40.0, false));
+        assertTrue(TurretTracker.withinPreAimSpeed(18.0, 45.0, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(18.1, 0.0, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 45.1, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(Double.NaN, 0.0, true));
     }
 
     @Test
@@ -62,9 +90,15 @@ public class TurretTrackerLogicTest {
         double zero = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, 1.0, 175.0);
         assertEquals(176.0, TurretAngleController.computeTurretAngleDeg(114.0, zero, 1.0, 2.75), 1e-6);
 
-        // The same sensor reading with reversed encoder direction represents -176°.
-        double reversed = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, -1.0, -175.0);
-        assertEquals(-176.0, TurretAngleController.computeTurretAngleDeg(114.0, reversed, -1.0, 2.75), 1e-6);
+        // The tracker uses the opposite sign to the autonomous angle and saved encoder direction.
+        double trackerZero = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, -1.0, -175.0);
+        double trackerAngle = TurretAngleController.computeTurretAngleDeg(114.0, trackerZero, -1.0, 2.75);
+        assertEquals(-176.0, trackerAngle, 1e-6);
+        // Positive power would move farther clockwise, so only negative recovery power is allowed.
+        assertEquals(0.0, TurretAngleController.applySoftLimit(
+                0.4, trackerAngle, TurretAngleController.SOFT_LIMIT_DEG, false), 1e-6);
+        assertEquals(-0.4, TurretAngleController.applySoftLimit(
+                -0.4, trackerAngle, TurretAngleController.SOFT_LIMIT_DEG, false), 1e-6);
 
         // Standalone startup still resolves the nearest revolution to forward.
         double standalone = TurretAngleController.resolveZeroEncoderAngle(17.5, 350.0, 1.0, Double.NaN);

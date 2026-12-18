@@ -19,6 +19,7 @@ public class RobotTeleop extends OpMode {
 
     // Enable detailed Driver Station telemetry for this OpMode when debugging.
     private static final boolean ENABLE_DEBUG_TELEMETRY = false;
+    private static final boolean ENABLE_FLOWER_ARM_DEBUG_TELEMETRY = false;
 
     private Timer timer;
     private Timer rapidTimer;
@@ -27,7 +28,8 @@ public class RobotTeleop extends OpMode {
     private Follower follower;
     private GoBildaPinpointDriver pinpoint;
     private TurretTracker turretTracker;
-    private boolean inheritedAutoPose;
+    private boolean autoAimAvailable;
+    private boolean awaitingInitialPinpointPose;
     private boolean autoAim = true;
     private Robot robot;
     private TeleOpPowerMonitor powerMonitor;
@@ -37,9 +39,6 @@ public class RobotTeleop extends OpMode {
     private static final double DEAD_ZONE = 0.1;
     private static final int RPM_TRIM_STEP = 10;
     private static final double AIM_TRIM_STEP_DEG = 0.5;
-    // Default placements for running TeleOp by itself, in Pedro field coordinates.
-    private static final Pose RED_TELEOP_START = new Pose(56.0, 8.0, Math.toRadians(90.0));
-    private static final Pose BLUE_TELEOP_START = new Pose(88.0, 135.0, Math.toRadians(270.0));
     private boolean isRapidFireOn = false;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
@@ -55,11 +54,13 @@ public class RobotTeleop extends OpMode {
         follower = Constants.create(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.pinpointConfig.name.get());
         Pose autoPose = Robot.lastKnownPose;
-        inheritedAutoPose = PinpointHiveTracker.hasPose(autoPose);
-        follower.setPose(inheritedAutoPose ? autoPose : standaloneStartPose());
+        autoAimAvailable = PinpointHiveTracker.hasFieldPose(autoPose);
+        awaitingInitialPinpointPose = autoAimAvailable;
+        follower.setPose(autoAimAvailable ? autoPose : Pose.zero());
 
         robot = new Robot(hardwareMap, telemetry);
-        double initialTurretAngle = inheritedAutoPose ? Robot.lastKnownTurretAngleDeg : Double.NaN;
+        double initialTurretAngle = PinpointHiveTracker.hasPose(autoPose)
+                ? Robot.lastKnownTurretAngleDeg : Double.NaN;
         turretTracker = new TurretTracker(robot, initialTurretAngle);
         flowerArm = new FlowerArm(hardwareMap);
         if (ENABLE_POWER_LOGGING) {
@@ -72,27 +73,23 @@ public class RobotTeleop extends OpMode {
 
     @Override
     public void init_loop() {
-        String previousAlliance = Robot.currentAlliance;
         readAllianceSelection();
-        if (!inheritedAutoPose && !previousAlliance.equals(Robot.currentAlliance)) {
-            follower.setPose(standaloneStartPose());
-        }
         if (gamepad1.backWasPressed()) {
             turretTracker.zeroTurretEncoder();
         }
         telemetry.addData("Alliance", Robot.currentAlliance);
-        if (inheritedAutoPose) {
-            telemetry.addData("Starting pose", "From autonomous");
-        } else {
-            Pose startPose = standaloneStartPose();
-            telemetry.addData("Starting pose", "Standalone (%.0f, %.0f) @ %.0f°",
-                    startPose.x(), startPose.y(), Math.toDegrees(startPose.heading()));
+        telemetry.addData("Starting pose", autoAimAvailable ? "From autonomous" : "(0, 0, 0) — auto aim unavailable");
+        if (ENABLE_FLOWER_ARM_DEBUG_TELEMETRY || ENABLE_DEBUG_TELEMETRY) {
+            flowerArm.addTelemetry(telemetry);
         }
         telemetry.update();
     }
 
     @Override
     public void start() {
+        // Arm commands start at Play. Discard any button edges recorded during INIT.
+        gamepad2.dpadUpWasPressed();
+        gamepad2.dpadDownWasPressed();
         timer.reset();
         if (powerMonitor != null) powerMonitor.start();
     }
@@ -129,9 +126,11 @@ public class RobotTeleop extends OpMode {
         }
 
         // ------------------ FLOWER ARM ------------------
-        if (gamepad2.dpad_up) {
+        boolean armUpPressed = gamepad2.dpadUpWasPressed();
+        boolean armDownPressed = gamepad2.dpadDownWasPressed();
+        if (armUpPressed) {
             flowerArm.home();
-        } else if (gamepad2.dpad_down) {
+        } else if (armDownPressed) {
             flowerArm.lower();
         }
         flowerArm.update();
@@ -214,7 +213,8 @@ public class RobotTeleop extends OpMode {
         robot.shooter.shooterLightUpdate();
         robot.pollenTracker.addTelemetry(telemetry);
         telemetry.addData("Alliance", Robot.currentAlliance);
-        telemetry.addData("Turret", turretTracker.getTrackingStatus());
+        telemetry.addData("Turret", autoAimAvailable ? turretTracker.getTrackingStatus()
+                : turretTracker.getTrackingStatus() + " | NO FIELD START");
         int shooterTarget = robot.shooter.getCurrentRPM();
         telemetry.addData("Shooter", shooterTarget == 0 ? "OFF"
                 : robot.shooter.reachedSpeed() ? "READY" : "SPINNING UP");
@@ -224,10 +224,13 @@ public class RobotTeleop extends OpMode {
             powerMonitor.sample(shooterTarget, shooterVelocity);
             telemetry.addData("Power log", powerMonitor.status());
         }
+        if (ENABLE_FLOWER_ARM_DEBUG_TELEMETRY || ENABLE_DEBUG_TELEMETRY) {
+            flowerArm.addTelemetry(telemetry);
+        }
         if (ENABLE_DEBUG_TELEMETRY) {
             telemetry.addData("Shooter Speed", "target=%d | actual=%.1f", shooterTarget, shooterVelocity);
             telemetry.addData("RPM Trim", "G2 L-stick -10 | R-stick +10");
-            flowerArm.addTelemetry(telemetry);
+            telemetry.addData("G2 D-pad", "Up=%b Down=%b", gamepad2.dpad_up, gamepad2.dpad_down);
             telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
             telemetry.addData("Rapid Fire Active", isRapidFireOn);
             turretTracker.addZoneTelemetry(telemetry);
@@ -246,12 +249,8 @@ public class RobotTeleop extends OpMode {
         }
     }
 
-    private Pose standaloneStartPose() {
-        return "BLUE".equals(Robot.currentAlliance) ? BLUE_TELEOP_START : RED_TELEOP_START;
-    }
-
     private void updateTurret() {
-        if (gamepad2.aWasPressed()) {
+        if (gamepad2.aWasPressed() && autoAimAvailable) {
             autoAim = !autoAim;
             if (!autoAim) turretTracker.cancelReturnToZero();
         }
@@ -262,7 +261,6 @@ public class RobotTeleop extends OpMode {
 
         if (gamepad1.dpadLeftWasPressed()) turretTracker.adjustStaticOffsetDeg(-AIM_TRIM_STEP_DEG);
         if (gamepad1.dpadRightWasPressed()) turretTracker.adjustStaticOffsetDeg(AIM_TRIM_STEP_DEG);
-        if (gamepad1.leftStickButtonWasPressed()) turretTracker.toggleInvertTurretDirection();
 
         double manualPower = 0.0;
         if (gamepad2.dpad_left && !gamepad2.dpad_right) {
@@ -273,8 +271,15 @@ public class RobotTeleop extends OpMode {
 
         // Pedro already read Pinpoint in follower.update(). Use the same pose and velocity.
         boolean poseReady = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
-        turretTracker.update(poseReady ? follower.pose() : null, poseReady ? follower.velocity() : null,
-                new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), autoAim, false, manualPower));
+        Pose pose = poseReady && autoAimAvailable ? follower.pose() : null;
+        if (awaitingInitialPinpointPose && PinpointHiveTracker.hasPose(pose)) {
+            autoAimAvailable = PinpointHiveTracker.hasFieldPose(pose);
+            awaitingInitialPinpointPose = false;
+        }
+        TurretTracker.AimMode mode = autoAimAvailable && autoAim
+                ? TurretTracker.AimMode.PINPOINT_AND_LIMELIGHT : TurretTracker.AimMode.OFF;
+        turretTracker.update(pose, pose == null ? null : follower.velocity(),
+                new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), mode, false, manualPower));
     }
 
     @Override

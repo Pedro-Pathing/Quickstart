@@ -2,12 +2,17 @@ package org.firstinspires.ftc.teamcode;
 
 import com.pedropathing.math.Pose;
 
-/** Field targets and candidate shooting locations, in Pedro field inches. */
+/** Field targets and shooting locations, in Pedro field inches. */
 final class HiveFieldMap {
-    // Verify these fence rows on the field and narrow them to repeatable shot locations.
+    private static final double FIELD_SIZE_IN = 144.0;
+    private static final double TILE_SIZE_IN = 24.0;
+    private static final double FENCE_DEPTH_TILES = 1.5;
+    private static final double FENCE_DEPTH_IN = FENCE_DEPTH_TILES * TILE_SIZE_IN;
+
+    // Each rectangle is {min X, min Y, max X, max Y}.
     private static final double[][] SHOOTING_ZONES = {
-            {0, 0, 144, 24},
-            {0, 120, 144, 144}
+            {0, 0, FIELD_SIZE_IN, FENCE_DEPTH_IN},
+            {0, FIELD_SIZE_IN - FENCE_DEPTH_IN, FIELD_SIZE_IN, FIELD_SIZE_IN}
     };
     private static final double ZONE_ENTRY_MARGIN_IN = 2.0;
 

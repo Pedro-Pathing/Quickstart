@@ -6,6 +6,8 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 @TeleOp(name = "Flower Arm Continuous Test", group = "Test")
 public final class FlowerArmTest extends OpMode {
     private FlowerArm arm;
+    private int gamepad1DownPresses;
+    private int gamepad2DownPresses;
 
     @Override
     public void init() {
@@ -19,13 +21,28 @@ public final class FlowerArmTest extends OpMode {
     }
 
     @Override
+    public void start() {
+        gamepad1.resetEdgeDetection();
+        gamepad2.resetEdgeDetection();
+    }
+
+    @Override
     public void loop() {
-        if (gamepad1.x) {
+        boolean gamepad1Up = gamepad1.dpadUpWasPressed();
+        boolean gamepad2Up = gamepad2.dpadUpWasPressed();
+        boolean gamepad1Down = gamepad1.dpadDownWasPressed();
+        boolean gamepad2Down = gamepad2.dpadDownWasPressed();
+        boolean gamepad1A = gamepad1.aWasPressed();
+        boolean gamepad2A = gamepad2.aWasPressed();
+        if (gamepad1Down) gamepad1DownPresses++;
+        if (gamepad2Down) gamepad2DownPresses++;
+
+        if (gamepad1.x || gamepad2.x) {
             arm.stop();
         } else {
-            if (gamepad1.dpad_up) {
+            if (gamepad1Up || gamepad2Up) {
                 arm.home();
-            } else if (gamepad1.dpad_down) {
+            } else if (gamepad1Down || gamepad2Down || gamepad1A || gamepad2A) {
                 arm.lower();
             }
             arm.update();
@@ -34,8 +51,11 @@ public final class FlowerArmTest extends OpMode {
     }
 
     private void showStatus() {
-        telemetry.addLine("Gamepad 1 Up returns home, Down lowers from home, X stops.");
-        telemetry.addData("Home switch", arm.isHomeSwitchPressed() ? "PRESSED" : "RELEASED");
+        telemetry.addLine("Either gamepad: Up raises, Down or A (Cross) lowers, X stops.");
+        telemetry.addData("G1 D-pad", "Up=%b Down=%b | Down presses=%d",
+                gamepad1.dpad_up, gamepad1.dpad_down, gamepad1DownPresses);
+        telemetry.addData("G2 D-pad", "Up=%b Down=%b | Down presses=%d",
+                gamepad2.dpad_up, gamepad2.dpad_down, gamepad2DownPresses);
         arm.addTelemetry(telemetry);
         telemetry.update();
     }
