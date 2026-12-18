@@ -28,6 +28,8 @@ public class Robot {
     public static int current_goal_x = RED_GOAL_X;
     public static int current_goal_y = RED_GOAL_Y;
     public static Pose lastKnownPose = null;
+    // Unwrapped turret angle relative to the saved forward zero at autonomous shutdown.
+    public static double lastKnownTurretAngleDeg = Double.NaN;
 
     public static final String LIMELIGHT_NAME = "limelight";
 

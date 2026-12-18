@@ -3,14 +3,16 @@ package org.firstinspires.ftc.teamcode;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.utils.Timer;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
  * Standard Robot TeleOp for FTC using Pedro Pathing 3.
- * Handles robot driving, shooter motor control, intake, rapid fire sequences,
- * and voltage-based pollen tracking.
+ * Handles driving, zone-gated turret aim, shooter presets, intake, and pollen tracking.
+ * G1 Back calibrates forward zero, D-pad Down returns to zero, and D-pad Left/Right trims vision aim.
+ * G2 A (Cross) toggles auto aim and D-pad Left/Right manually jogs the turret.
  */
 @TeleOp(name = "RobotTeleop", group = "Competition")
 public class RobotTeleop extends OpMode {
@@ -23,6 +25,10 @@ public class RobotTeleop extends OpMode {
     private Timer shootIntervalTimer;
 
     private Follower follower;
+    private GoBildaPinpointDriver pinpoint;
+    private TurretTracker turretTracker;
+    private boolean inheritedAutoPose;
+    private boolean autoAim = true;
     private Robot robot;
     private TeleOpPowerMonitor powerMonitor;
 
@@ -30,6 +36,10 @@ public class RobotTeleop extends OpMode {
     private static final boolean ENABLE_POWER_LOGGING = false;
     private static final double DEAD_ZONE = 0.1;
     private static final int RPM_TRIM_STEP = 10;
+    private static final double AIM_TRIM_STEP_DEG = 0.5;
+    // Default placements for running TeleOp by itself, in Pedro field coordinates.
+    private static final Pose RED_TELEOP_START = new Pose(56.0, 8.0, Math.toRadians(90.0));
+    private static final Pose BLUE_TELEOP_START = new Pose(88.0, 135.0, Math.toRadians(270.0));
     private boolean isRapidFireOn = false;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
@@ -41,23 +51,43 @@ public class RobotTeleop extends OpMode {
         rapidTimer = new Timer();
         shootIntervalTimer = new Timer();
 
+        readAllianceSelection();
         follower = Constants.create(hardwareMap);
-        follower.setPose(new Pose(0, 0, 0));
-
-        // Alliance preselection
-        if (gamepad1.y) {
-            Robot.updateAlliance("BLUE");
-        } else if (gamepad1.x) {
-            Robot.updateAlliance("RED");
-        }
+        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, Constants.pinpointConfig.name.get());
+        Pose autoPose = Robot.lastKnownPose;
+        inheritedAutoPose = PinpointHiveTracker.hasPose(autoPose);
+        follower.setPose(inheritedAutoPose ? autoPose : standaloneStartPose());
 
         robot = new Robot(hardwareMap, telemetry);
+        double initialTurretAngle = inheritedAutoPose ? Robot.lastKnownTurretAngleDeg : Double.NaN;
+        turretTracker = new TurretTracker(robot, initialTurretAngle);
         flowerArm = new FlowerArm(hardwareMap);
         if (ENABLE_POWER_LOGGING) {
             powerMonitor = new TeleOpPowerMonitor(hardwareMap, flowerArm);
         }
 
         telemetry.addData("Alliance", Robot.currentAlliance);
+        telemetry.update();
+    }
+
+    @Override
+    public void init_loop() {
+        String previousAlliance = Robot.currentAlliance;
+        readAllianceSelection();
+        if (!inheritedAutoPose && !previousAlliance.equals(Robot.currentAlliance)) {
+            follower.setPose(standaloneStartPose());
+        }
+        if (gamepad1.backWasPressed()) {
+            turretTracker.zeroTurretEncoder();
+        }
+        telemetry.addData("Alliance", Robot.currentAlliance);
+        if (inheritedAutoPose) {
+            telemetry.addData("Starting pose", "From autonomous");
+        } else {
+            Pose startPose = standaloneStartPose();
+            telemetry.addData("Starting pose", "Standalone (%.0f, %.0f) @ %.0f°",
+                    startPose.x(), startPose.y(), Math.toDegrees(startPose.heading()));
+        }
         telemetry.update();
     }
 
@@ -69,12 +99,7 @@ public class RobotTeleop extends OpMode {
 
     @Override
     public void loop() {
-        // ------------------ ALLIANCE TOGGLE (IF CHANGED DURING RUN) ------------------
-        if (gamepad1.y) {
-            Robot.updateAlliance("BLUE");
-        } else if (gamepad1.x) {
-            Robot.updateAlliance("RED");
-        }
+        readAllianceSelection();
 
         // ------------------ DRIVETRAIN (PEDRO 3 MANUAL DRIVE) ------------------
         double xInput = Math.abs(gamepad1.left_stick_x) > DEAD_ZONE ? -gamepad1.left_stick_x : 0;
@@ -86,6 +111,7 @@ public class RobotTeleop extends OpMode {
         // In Pedro 3, manual drive powers are fed directly to follower.manual()
         follower.manual(yInput * powerScale, xInput * powerScale, turnInput * powerScale);
         follower.update();
+        updateTurret();
 
         // ------------------ POLLEN TRACKER ------------------
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
@@ -127,16 +153,6 @@ public class RobotTeleop extends OpMode {
         }
         oldGamepad2LeftStickButton = gamepad2.left_stick_button;
         oldGamepad2RightStickButton = gamepad2.right_stick_button;
-
-        // ------------------ TURRET CONTROLS ------------------
-        // Hold Cross or Triangle to rotate in separate directions; stops on release
-        if (gamepad2.dpad_left && !gamepad2.dpad_right) {
-            robot.turret.turnClockwise();
-        } else if (gamepad2.dpad_right && !gamepad2.dpad_left) {
-            robot.turret.turnCounterClockwise();
-        } else {
-            robot.turret.stop();
-        }
 
         // ------------------ GATE CONTROLS ------------------
         if (gamepad2.right_bumper) {
@@ -198,6 +214,7 @@ public class RobotTeleop extends OpMode {
         robot.shooter.shooterLightUpdate();
         robot.pollenTracker.addTelemetry(telemetry);
         telemetry.addData("Alliance", Robot.currentAlliance);
+        telemetry.addData("Turret", turretTracker.getTrackingStatus());
         int shooterTarget = robot.shooter.getCurrentRPM();
         telemetry.addData("Shooter", shooterTarget == 0 ? "OFF"
                 : robot.shooter.reachedSpeed() ? "READY" : "SPINNING UP");
@@ -213,7 +230,7 @@ public class RobotTeleop extends OpMode {
             flowerArm.addTelemetry(telemetry);
             telemetry.addData("Gate", "%s (%.2f)", robot.gate.isOpen() ? "OPEN" : "CLOSED", robot.gate.getPosition());
             telemetry.addData("Rapid Fire Active", isRapidFireOn);
-            telemetry.addData("Turret", "power=%.2f | position=%d", robot.turret.getPower(), robot.turret.getCurrentPosition());
+            turretTracker.addZoneTelemetry(telemetry);
             Pose pose = follower.pose();
             telemetry.addData("Goal Distance", "%.1f in", robot.getDistanceFromGoal(follower));
             telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
@@ -221,16 +238,57 @@ public class RobotTeleop extends OpMode {
         telemetry.update();
     }
 
+    private void readAllianceSelection() {
+        if (gamepad1.y) {
+            Robot.updateAlliance("BLUE");
+        } else if (gamepad1.x) {
+            Robot.updateAlliance("RED");
+        }
+    }
+
+    private Pose standaloneStartPose() {
+        return "BLUE".equals(Robot.currentAlliance) ? BLUE_TELEOP_START : RED_TELEOP_START;
+    }
+
+    private void updateTurret() {
+        if (gamepad2.aWasPressed()) {
+            autoAim = !autoAim;
+            if (!autoAim) turretTracker.cancelReturnToZero();
+        }
+        if (gamepad1.backWasPressed()) turretTracker.zeroTurretEncoder();
+        boolean driverCenter = gamepad1.dpadDownWasPressed();
+        boolean operatorCenter = gamepad2.startWasPressed();
+        if (driverCenter || operatorCenter) turretTracker.requestReturnToZero();
+
+        if (gamepad1.dpadLeftWasPressed()) turretTracker.adjustStaticOffsetDeg(-AIM_TRIM_STEP_DEG);
+        if (gamepad1.dpadRightWasPressed()) turretTracker.adjustStaticOffsetDeg(AIM_TRIM_STEP_DEG);
+        if (gamepad1.leftStickButtonWasPressed()) turretTracker.toggleInvertTurretDirection();
+
+        double manualPower = 0.0;
+        if (gamepad2.dpad_left && !gamepad2.dpad_right) {
+            manualPower = Turret.DEFAULT_TURRET_POWER;
+        } else if (gamepad2.dpad_right && !gamepad2.dpad_left) {
+            manualPower = -Turret.DEFAULT_TURRET_POWER;
+        }
+
+        // Pedro already read Pinpoint in follower.update(). Use the same pose and velocity.
+        boolean poseReady = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+        turretTracker.update(poseReady ? follower.pose() : null, poseReady ? follower.velocity() : null,
+                new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), autoAim, false, manualPower));
+    }
+
     @Override
     public void stop() {
         try {
+            if (turretTracker != null) turretTracker.stop();
             if (flowerArm != null) flowerArm.stop();
             robot.shooter.stopShoot();
             robot.intake.stopIntake();
-            robot.turret.stop();
             robot.pollenTracker.clear();
             robot.gate.close();
         } finally {
+            Robot.lastKnownPose = null;
+            Robot.lastKnownTurretAngleDeg = Double.NaN;
             if (powerMonitor != null) powerMonitor.stop();
         }
     }

@@ -33,7 +33,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * so the angles mean the same thing here as in that teleop. The turret must start within ±65° of
  * that zero (the range where the 2.75:1 encoder reading is unique).
  */
-@Autonomous(name = "Blue Auto", group = "Competition", preselectTeleOp = "TurretTrackerTeleop")
+@Autonomous(name = "Blue Auto", group = "Competition", preselectTeleOp = "RobotTeleop")
 public class BlueAuto extends OpMode {
 
     // Enable detailed Driver Station telemetry for this OpMode when debugging.
@@ -135,6 +135,8 @@ public class BlueAuto extends OpMode {
     @Override
     public void init() {
         Robot.updateAlliance(ALLIANCE);
+        Robot.lastKnownPose = null;
+        Robot.lastKnownTurretAngleDeg = Double.NaN;
         stateTimer = new Timer();
         robot = new Robot(hardwareMap, telemetry);
         try {
@@ -391,6 +393,8 @@ public class BlueAuto extends OpMode {
     public void stop() {
         if (flowerArm != null) flowerArm.stop();
         if (follower != null) Robot.lastKnownPose = follower.pose();
+        Robot.lastKnownTurretAngleDeg = turretEncoder != null && turretZeroLoaded
+                ? getTurretDeg() : Double.NaN;
         if (robot != null) {
             robot.intake.stopIntake();
             robot.gate.close();

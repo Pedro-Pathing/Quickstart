@@ -85,7 +85,7 @@ public class DiagnosticTest extends OpMode {
     // ── Subsystems ─────────────────────────────────────────────────
     private Follower follower;
     private Robot robot;
-    private TurretTracker tracker;
+    private DiagnosticTurretTracker tracker;
     private FlowerArm flowerArm;
     private DcMotorEx leftFrontMotor, rightFrontMotor, leftRearMotor, rightRearMotor;
 
@@ -144,8 +144,7 @@ public class DiagnosticTest extends OpMode {
         follower.setPose(new Pose(0, 0, 0));
 
         robot = new Robot(hardwareMap, telemetry);
-        tracker = new TurretTracker(robot);
-        tracker.setAlliance(Robot.currentAlliance);
+        tracker = new DiagnosticTurretTracker(robot);
         tracker.start();
 
         flowerArm = FlowerArm.tryCreate(hardwareMap);
@@ -262,8 +261,7 @@ public class DiagnosticTest extends OpMode {
         turretAutoTrack = false;
         lutFlywheelOn = false;
         if (tracker != null) {
-            tracker.cancelReturnToZero();
-            tracker.resetControllerState();
+            tracker.standby();
         }
         currentMode = newMode;
         if (modeSwitchTimer != null) {
@@ -507,23 +505,17 @@ public class DiagnosticTest extends OpMode {
                 tracker.adjustStaticOffsetDeg(dir * 0.5);
             } else if (selectedTurretParam == 2) {
                 tracker.toggleInvertTurretDirection();
-                tracker.resetControllerState();
             }
         }
 
         if (yEdge) {
             turretAutoTrack = !turretAutoTrack;
             if (!turretAutoTrack) {
-                tracker.cancelReturnToZero();
-                robot.turret.stop();
+                tracker.standby();
             }
         }
         if (xEdge) {
-            TurretTracker.FieldHalf next = (tracker.getActiveFieldHalf() == TurretTracker.FieldHalf.RED_SIDE)
-                    ? TurretTracker.FieldHalf.BLUE_SIDE
-                    : TurretTracker.FieldHalf.RED_SIDE;
-            tracker.setFieldHalf(next);
-            tracker.resetControllerState();
+            tracker.flipFieldHalf();
         }
         if (backEdge) {
             tracker.zeroTurretEncoder();
@@ -540,7 +532,7 @@ public class DiagnosticTest extends OpMode {
             manualPower = turretTestPower * gamepad1.right_trigger;
         }
 
-        tracker.update(turretAutoTrack, false, manualPower);
+        tracker.update(turretAutoTrack, manualPower, null);
 
         telemetry.addLine("[PROMPT] Jog with LT/RT, B=Zero Turret, Back=Calibrate 0°:");
         telemetry.addLine("  Y: Toggle LL AutoTrack | X: Flip Red/Blue Pipe");
@@ -621,11 +613,7 @@ public class DiagnosticTest extends OpMode {
             else robot.shooter.stopFlyWheel();
         }
         if (xEdge) {
-            TurretTracker.FieldHalf next = (tracker.getActiveFieldHalf() == TurretTracker.FieldHalf.RED_SIDE)
-                    ? TurretTracker.FieldHalf.BLUE_SIDE
-                    : TurretTracker.FieldHalf.RED_SIDE;
-            tracker.setFieldHalf(next);
-            tracker.resetControllerState();
+            tracker.flipFieldHalf();
         }
         if (upEdge) {
             lutRpm = (int) stepValue(lutRpm, 10, 0, 2600);
@@ -642,7 +630,7 @@ public class DiagnosticTest extends OpMode {
         follower.manual(yInput * 0.6, xInput * 0.6, turnInput * 0.6);
         follower.update();
 
-        tracker.update(true, false, 0.0);
+        tracker.update(true, 0.0, null);
 
         if (gamepad1.right_bumper && !gamepad1.left_bumper) {
             robot.gate.open();
@@ -699,7 +687,7 @@ public class DiagnosticTest extends OpMode {
         double manualTurret = 0.0;
         if (gamepad2.dpad_left && !gamepad2.dpad_right) manualTurret = Turret.DEFAULT_TURRET_POWER;
         else if (gamepad2.dpad_right && !gamepad2.dpad_left) manualTurret = -Turret.DEFAULT_TURRET_POWER;
-        tracker.update(true, false, manualTurret, currentPose);
+        tracker.update(true, manualTurret, currentPose);
 
         if (gamepad2.x) robot.shooter.startFarShoot();
         else if (gamepad2.b) robot.shooter.startCloseShoot();
@@ -720,7 +708,7 @@ public class DiagnosticTest extends OpMode {
         }
 
         telemetry.addLine("[TELEOP INTEGRATION TEST]");
-        telemetry.addData("Alliance / Side", "%s (%s)", Robot.currentAlliance, tracker.getActiveFieldHalf());
+        telemetry.addData("Alliance", Robot.currentAlliance);
         telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", currentPose.x(), currentPose.y(), Math.toDegrees(currentPose.heading()));
         telemetry.addData("Flywheel", "Target=%d | Actual=%.1f", robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
         tracker.addTelemetry(telemetry);

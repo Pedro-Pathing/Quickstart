@@ -172,6 +172,9 @@ public class LimelightVision {
     private boolean hasFilteredBearing = false;
     private double lastFrameTimestamp = Double.NaN;
 
+    private double validatedFrameTimestamp = Double.NaN;
+    private long validatedCaptureTimeMs;
+
     private double fps = 0.0;
     private double latencyMs = 0.0;
 
@@ -211,6 +214,19 @@ public class LimelightVision {
             } catch (Exception ignored) {}
             sendPipelineSwitchAsync(pipelineIndex);
         }
+    }
+
+    void start(int pipeline) {
+        pipelineIndex = pipeline;
+        resetFilter();
+        start();
+    }
+
+    void pause() {
+        if (limelight != null) {
+            limelight.pause();
+        }
+        latestReading = AprilTagReading.empty(false, Collections.emptyList());
     }
 
     /**
@@ -333,6 +349,12 @@ public class LimelightVision {
      * @return Immutable {@link AprilTagReading} snapshot for this frame.
      */
     public AprilTagReading update(double currentTurretAngleDeg) {
+        return update(currentTurretAngleDeg, null, 0, 0);
+    }
+
+    /** Requires a fresh frame from the selected pipeline with a matching HIVE tag. */
+    AprilTagReading update(double currentTurretAngleDeg, HiveFieldMap.Hive hive,
+                           long earliestCaptureMs, long maxAgeMs) {
         List<Integer> visibleIds = new ArrayList<>();
 
         if (limelight == null) {
@@ -364,7 +386,8 @@ public class LimelightVision {
             ensurePipelineIndex();
         }
 
-        if (!result.isValid()) {
+        if (!result.isValid() || (hive != null && (activeLimelightPipeline != hive.pipeline
+                || !isFreshFrame(result, earliestCaptureMs, maxAgeMs)))) {
             latestReading = AprilTagReading.empty(false, visibleIds);
             return latestReading;
         }
@@ -384,7 +407,8 @@ public class LimelightVision {
                 if (fr == null) continue;
                 int id = fr.getFiducialId();
                 visibleIds.add(id);
-                if (targetTagId >= 0 && id != targetTagId) {
+                if ((targetTagId >= 0 && id != targetTagId)
+                        || (hive != null && (id < hive.firstTag || id > hive.lastTag))) {
                     continue;
                 }
                 matchedTags.add(fr);
@@ -407,6 +431,16 @@ public class LimelightVision {
         double camRelTagXIn = 0.0;
         double camRelTagZIn = 0.0;
         double camRelTagYawDeg = 0.0;
+
+        if (hive != null && primaryTag != null) {
+            boolean firstCluster = primaryTag.getFiducialId() < hive.firstTag + 4;
+            for (LLResultTypes.FiducialResult tag : matchedTags) {
+                if ((tag.getFiducialId() < hive.firstTag + 4) != firstCluster) {
+                    latestReading = AprilTagReading.empty(true, visibleIds);
+                    return latestReading;
+                }
+            }
+        }
 
         if (!matchedTags.isEmpty()) {
             lockedTagId = (primaryTag != null) ? primaryTag.getFiducialId() : matchedTags.get(0).getFiducialId();
@@ -475,7 +509,7 @@ public class LimelightVision {
             if (camRelYawCount > 0) {
                 camRelTagYawDeg = Math.toDegrees(Math.atan2(sumYawSin / camRelYawCount, sumYawCos / camRelYawCount));
             }
-        } else if (targetTagId < 0) {
+        } else if (targetTagId < 0 && hive == null) {
             // Fallback: result.isValid() is true (v == 1) even if fiducialResults list is empty
             rawTxDeg = result.getTx();
             rawTyDeg = result.getTy();
@@ -525,6 +559,26 @@ public class LimelightVision {
                 camRelTagZIn,
                 camRelTagYawDeg);
         return latestReading;
+    }
+
+    long getValidatedCaptureTimeMs() {
+        return validatedCaptureTimeMs;
+    }
+
+    private boolean isFreshFrame(LLResult result, long earliestCaptureMs, long maxAgeMs) {
+        double timestamp = result.getTimestamp();
+        double latencyMs = result.getCaptureLatency() + result.getTargetingLatency();
+        if (!Double.isFinite(timestamp) || timestamp <= 0
+                || !Double.isFinite(latencyMs) || latencyMs < 0) {
+            return false;
+        }
+        // The SDK may fetch the same frame again and give it a newer receipt timestamp.
+        if (timestamp != validatedFrameTimestamp) {
+            validatedFrameTimestamp = timestamp;
+            validatedCaptureTimeMs = result.getControlHubTimeStamp() - Math.round(latencyMs);
+        }
+        long ageMs = System.currentTimeMillis() - validatedCaptureTimeMs;
+        return validatedCaptureTimeMs > earliestCaptureMs && ageMs >= 0 && ageMs <= maxAgeMs;
     }
 
     // ── Pure Calculation Helpers (Unit-Testable) ──────────────────

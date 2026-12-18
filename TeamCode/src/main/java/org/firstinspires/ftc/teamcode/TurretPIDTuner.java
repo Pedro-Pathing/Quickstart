@@ -37,12 +37,12 @@ public class TurretPIDTuner extends OpMode {
     private static final double ENCODER_DIRECTION = 1.0; // keep equal to TurretTrackerTeleop
     private static final double MOTOR_DIRECTION = -1.0;  // +power = CW/right (Turret.turnClockwise), -power = CCW/left
 
-    private static final double LIMIT_DEG = TurretTracker.DEFAULT_TURRET_LIMIT_DEG; // ±175° (350° soft)
-    private static final double HARD_LIMIT_DEG = TurretTracker.DEFAULT_TURRET_HARD_CUTOFF_DEG; // ±180° (360° max)
+    private static final double LIMIT_DEG = TurretAngleController.SOFT_LIMIT_DEG; // ±175° (350° soft)
+    private static final double HARD_LIMIT_DEG = TurretAngleController.HARD_LIMIT_DEG; // ±180° (360° max)
     private static final double SETTLE_TOLERANCE_DEG = 2.0;
     private static final double SETTLE_HOLD_MS = 200;
-    private static final double I_ZONE_DEG = TurretTracker.DEFAULT_I_ZONE_DEG;
-    private static final double I_MAX_POWER = TurretTracker.DEFAULT_I_MAX_POWER;
+    private static final double I_ZONE_DEG = 8.0;
+    private static final double I_MAX_POWER = 0.08;
     private static final double[] STEP_SIZES_DEG = {15, 30, 60, 90};
 
     private static final String[] NAMES = {"kP", "kI", "kD", "kS", "MaxPower"};
@@ -50,13 +50,13 @@ public class TurretPIDTuner extends OpMode {
     private Turret turret;
     private AnalogInput encoder;
 
-    // Default gains pulled directly from TurretTracker so tuned values map 1-to-1 into TeleOp
+    // Default gains shared with the turret angle controller
     private final double[] gain = {
-            TurretTracker.DEFAULT_KP,
-            TurretTracker.DEFAULT_KI,
-            TurretTracker.DEFAULT_KD,
-            TurretTracker.DEFAULT_KS,
-            TurretTracker.DEFAULT_MAX_POWER
+            TurretAngleController.KP,
+            0.0,
+            TurretAngleController.KD,
+            TurretAngleController.KS,
+            TurretAngleController.MAX_POWER
     };
     private final double[] initial = new double[5];
     private int selected = 0;
