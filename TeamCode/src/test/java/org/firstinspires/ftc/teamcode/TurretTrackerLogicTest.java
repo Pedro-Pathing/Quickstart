@@ -9,6 +9,15 @@ import static org.junit.Assert.*;
 public class TurretTrackerLogicTest {
 
     @Test
+    public void zeroOrMissingPoseCannotEnableFieldTracking() {
+        assertFalse(PinpointHiveTracker.hasFieldPose(null));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(0.0, 0.0, 0.0)));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(0.0, 0.0, 2.0 * Math.PI)));
+        assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(Double.NaN, 8.0, 0.0)));
+        assertTrue(PinpointHiveTracker.hasFieldPose(new Pose(56.0, 8.0, Math.PI / 2.0)));
+    }
+
+    @Test
     public void fieldHalfSelectsThePipelineForTheSameAlliance() {
         assertEquals(Robot.PIPELINE_ID_RED, HiveFieldMap.select(false, 12.0).pipeline);
         assertEquals(Robot.PIPELINE_ID_RED_2, HiveFieldMap.select(false, 132.0).pipeline);
@@ -62,9 +71,15 @@ public class TurretTrackerLogicTest {
         double zero = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, 1.0, 175.0);
         assertEquals(176.0, TurretAngleController.computeTurretAngleDeg(114.0, zero, 1.0, 2.75), 1e-6);
 
-        // The same sensor reading with reversed encoder direction represents -176°.
-        double reversed = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, -1.0, -175.0);
-        assertEquals(-176.0, TurretAngleController.computeTurretAngleDeg(114.0, reversed, -1.0, 2.75), 1e-6);
+        // The tracker uses the opposite sign to the autonomous angle and saved encoder direction.
+        double trackerZero = TurretAngleController.resolveZeroEncoderAngle(114.0, 350.0, -1.0, -175.0);
+        double trackerAngle = TurretAngleController.computeTurretAngleDeg(114.0, trackerZero, -1.0, 2.75);
+        assertEquals(-176.0, trackerAngle, 1e-6);
+        // Positive power would move farther clockwise, so only negative recovery power is allowed.
+        assertEquals(0.0, TurretAngleController.applySoftLimit(
+                0.4, trackerAngle, TurretAngleController.SOFT_LIMIT_DEG, false), 1e-6);
+        assertEquals(-0.4, TurretAngleController.applySoftLimit(
+                -0.4, trackerAngle, TurretAngleController.SOFT_LIMIT_DEG, false), 1e-6);
 
         // Standalone startup still resolves the nearest revolution to forward.
         double standalone = TurretAngleController.resolveZeroEncoderAngle(17.5, 350.0, 1.0, Double.NaN);

@@ -118,7 +118,7 @@ public final class TurretTracker {
         double controlDt = Math.min(0.04, elapsedSec);
         long nowMs = System.currentTimeMillis();
 
-        boolean hasPose = PinpointHiveTracker.hasPose(pose);
+        boolean hasPose = PinpointHiveTracker.hasFieldPose(pose);
         inShootingZone = hasPose && HiveFieldMap.inShootingZone(pose, inShootingZone);
         HiveFieldMap.Hive selectedHive = hasPose ? HiveFieldMap.select(inputs.blueAlliance, pose.y()) : null;
         if (selectedHive != zoneHive) {

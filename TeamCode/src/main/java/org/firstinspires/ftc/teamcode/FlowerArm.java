@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.RobotLog;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleConsumer;
 
 public final class FlowerArm {
     private static final String SERVO_NAME = "flowerServo";
@@ -21,21 +22,27 @@ public final class FlowerArm {
     private enum Command { NONE, HOME, LOWER }
 
     private enum State {
-        WAITING_TO_HOME, HOMING, HOME, LOWERING, LOWERED_BY_TIME,
-        HOME_TIMED_OUT, HOME_SWITCH_STUCK, STOPPED
+        WAITING_TO_HOME, UNKNOWN, GOING_UP, HOME, LOWERING, LOWERED_BY_TIME, HOME_TIMED_OUT
     }
 
-    private final CRServo servo;
+    private final DoubleConsumer servoPower;
     private final BooleanSupplier homeSwitchPressed;
-    private final ElapsedTime moveTimer = new ElapsedTime();
+    private final ElapsedTime moveTimer;
     private State state = State.WAITING_TO_HOME;
     private Command requestedCommand = Command.NONE;
     private Command lastCommand = Command.NONE;
+    private double commandedPower;
 
     public FlowerArm(HardwareMap hardwareMap) {
-        servo = hardwareMap.get(CRServo.class, SERVO_NAME);
-        servo.setPower(0);
-        homeSwitchPressed = configureHomeSwitch(hardwareMap);
+        this(hardwareMap.get(CRServo.class, SERVO_NAME)::setPower,
+                configureHomeSwitch(hardwareMap), new ElapsedTime());
+    }
+
+    FlowerArm(DoubleConsumer servoPower, BooleanSupplier homeSwitchPressed, ElapsedTime moveTimer) {
+        this.servoPower = servoPower;
+        this.homeSwitchPressed = homeSwitchPressed;
+        this.moveTimer = moveTimer;
+        setPower(0);
     }
 
     private static BooleanSupplier configureHomeSwitch(HardwareMap hardwareMap) {
@@ -77,53 +84,58 @@ public final class FlowerArm {
         boolean newCommand = command != lastCommand;
         lastCommand = command;
 
-        if (!homePressed && (state == State.HOME || state == State.HOME_SWITCH_STUCK)) {
-            state = State.STOPPED;
-        }
-
-        // Home on the first active loop. A held button cannot restart a completed move.
-        if (state == State.WAITING_TO_HOME
-                || (newCommand && command == Command.HOME
-                && state != State.HOMING && state != State.HOME_SWITCH_STUCK)) {
+        if (newCommand && command == Command.LOWER && state != State.LOWERING) {
+            // The floor limits travel even if we start from an unknown position.
+            startMove(State.LOWERING, -HOME_POWER);
+        } else if (state == State.WAITING_TO_HOME
+                || (newCommand && command == Command.HOME && state != State.GOING_UP)) {
             if (homePressed) {
                 stopAt(State.HOME);
             } else {
-                moveTimer.reset();
-                servo.setPower(HOME_POWER);
-                state = State.HOMING;
+                startMove(State.GOING_UP, HOME_POWER);
             }
-        } else if (newCommand && command == Command.LOWER && state == State.HOME && homePressed) {
-            moveTimer.reset();
-            servo.setPower(-HOME_POWER);
-            state = State.LOWERING;
         }
 
-        if (state == State.HOMING) {
+        if (state == State.GOING_UP) {
             if (homePressed) {
+                // Latch home even if the arm passes the switch and it opens again.
                 stopAt(State.HOME);
             } else if (moveTimer.milliseconds() >= HOME_TIMEOUT_MS) {
                 stopAt(State.HOME_TIMED_OUT);
             }
         } else if (state == State.LOWERING && moveTimer.milliseconds() >= LOWER_TRAVEL_MS) {
-            stopAt(homePressed ? State.HOME_SWITCH_STUCK : State.LOWERED_BY_TIME);
+            stopAt(State.LOWERED_BY_TIME);
         }
     }
 
     public void stop() {
         requestedCommand = Command.NONE;
-        stopAt(State.STOPPED);
+        lastCommand = Command.NONE;
+        stopAt(State.UNKNOWN);
     }
 
     public boolean isMoving() {
-        return state == State.HOMING || state == State.LOWERING;
+        return state == State.GOING_UP || state == State.LOWERING;
     }
 
-    private void stopAt(State nextState) {
-        servo.setPower(0);
+    private void startMove(State nextState, double power) {
+        moveTimer.reset();
+        setPower(power);
         state = nextState;
     }
 
+    private void stopAt(State nextState) {
+        setPower(0);
+        state = nextState;
+    }
+
+    private void setPower(double power) {
+        servoPower.accept(power);
+        commandedPower = power;
+    }
+
     public void addTelemetry(Telemetry telemetry) {
-        telemetry.addData("Flower Arm", state);
+        telemetry.addData("Flower Arm", "%s | command %+.2f", state, commandedPower);
+        telemetry.addData(HOME_SWITCH_NAME, isHomeSwitchPressed() ? "PRESSED" : "RELEASED");
     }
 }

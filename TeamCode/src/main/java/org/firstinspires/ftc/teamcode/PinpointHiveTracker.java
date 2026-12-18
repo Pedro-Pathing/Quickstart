@@ -9,6 +9,11 @@ final class PinpointHiveTracker {
                 && Double.isFinite(pose.heading());
     }
 
+    static boolean hasFieldPose(Pose pose) {
+        return hasPose(pose) && (pose.x() != 0.0 || pose.y() != 0.0
+                || Math.IEEEremainder(pose.heading(), 2.0 * Math.PI) != 0.0);
+    }
+
     static double bearingDeg(Pose pose, HiveFieldMap.Hive hive) {
         return bearingDeg(
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()), hive.x, hive.y);

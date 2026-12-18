@@ -22,7 +22,7 @@ final class TurretAngleController {
     private final AnalogInput encoder;
     private final double encoderDirection;
     private final double savedZeroAngle;
-    private final double initialTurretAngle;
+    private final double initialCounterclockwiseAngle;
     private boolean unwrappedAngleInitialized;
     private boolean calibrated;
     private boolean inverted;
@@ -39,13 +39,14 @@ final class TurretAngleController {
         this(hardwareMap, turret, Double.NaN);
     }
 
-    TurretAngleController(HardwareMap hardwareMap, Turret turret, double initialTurretAngle) {
+    TurretAngleController(HardwareMap hardwareMap, Turret turret, double autonomousTurretAngle) {
         this.turret = turret;
-        this.initialTurretAngle = initialTurretAngle;
+        // Autonomous and the encoder test use clockwise-positive angles.
+        initialCounterclockwiseAngle = -autonomousTurretAngle;
         encoder = hardwareMap == null ? null : hardwareMap.tryGet(AnalogInput.class, "turretEncoder");
         TurretZero saved = encoder == null ? null : TurretZero.load();
         calibrated = saved != null && Double.isFinite(saved.zeroEncoderDeg);
-        encoderDirection = calibrated ? saved.direction : TurretZero.DEFAULT_DIRECTION;
+        encoderDirection = -(calibrated ? saved.direction : TurretZero.DEFAULT_DIRECTION);
         savedZeroAngle = calibrated ? saved.zeroEncoderDeg : Double.NaN;
         update(0.02);
     }
@@ -65,7 +66,7 @@ final class TurretAngleController {
         } else {
             unwrappedAngle = sample;
             zeroEncoderAngle = calibrated
-                    ? resolveZeroEncoderAngle(sample, savedZeroAngle, encoderDirection, initialTurretAngle)
+                    ? resolveZeroEncoderAngle(sample, savedZeroAngle, encoderDirection, initialCounterclockwiseAngle)
                     : sample;
             unwrappedAngleInitialized = true;
         }
