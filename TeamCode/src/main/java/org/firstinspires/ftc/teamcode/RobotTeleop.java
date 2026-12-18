@@ -11,7 +11,8 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /**
  * Standard Robot TeleOp for FTC using Pedro Pathing 3.
  * Handles driving, zone-gated turret aim, shooter presets, intake, and pollen tracking.
- * G1 Back calibrates forward zero, D-pad Down returns to zero, and D-pad Left/Right trims vision aim.
+ * G1 A (Cross) sets the standalone field pose. Back calibrates forward turret zero.
+ * G1 D-pad Down centers the turret and D-pad Left/Right trims vision aim.
  * G2 A (Cross) toggles auto aim and D-pad Left/Right manually jogs the turret.
  */
 @TeleOp(name = "RobotTeleop", group = "Competition")
@@ -39,6 +40,7 @@ public class RobotTeleop extends OpMode {
     private static final double DEAD_ZONE = 0.1;
     private static final int RPM_TRIM_STEP = 10;
     private static final double AIM_TRIM_STEP_DEG = 0.5;
+    private static final Pose STANDALONE_START_POSE = new Pose(56.0, 8.0, Math.toRadians(180.0));
     private boolean isRapidFireOn = false;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
@@ -74,11 +76,15 @@ public class RobotTeleop extends OpMode {
     @Override
     public void init_loop() {
         readAllianceSelection();
+        handleStandalonePoseButton();
         if (gamepad1.backWasPressed()) {
             turretTracker.zeroTurretEncoder();
         }
         telemetry.addData("Alliance", Robot.currentAlliance);
-        telemetry.addData("Starting pose", autoAimAvailable ? "From autonomous" : "(0, 0, 0) — auto aim unavailable");
+        Pose startPose = follower.pose();
+        telemetry.addData("Starting pose", "(%.1f, %.1f, %.0f°)%s", startPose.x(), startPose.y(),
+                Math.toDegrees(startPose.heading()), autoAimAvailable ? "" : " | NO FIELD START");
+        telemetry.addLine("G1 A / Cross sets the field pose to (56, 8, 180°)");
         if (ENABLE_FLOWER_ARM_DEBUG_TELEMETRY || ENABLE_DEBUG_TELEMETRY) {
             flowerArm.addTelemetry(telemetry);
         }
@@ -97,6 +103,7 @@ public class RobotTeleop extends OpMode {
     @Override
     public void loop() {
         readAllianceSelection();
+        handleStandalonePoseButton();
 
         // ------------------ DRIVETRAIN (PEDRO 3 MANUAL DRIVE) ------------------
         double xInput = Math.abs(gamepad1.left_stick_x) > DEAD_ZONE ? -gamepad1.left_stick_x : 0;
@@ -246,6 +253,15 @@ public class RobotTeleop extends OpMode {
             Robot.updateAlliance("BLUE");
         } else if (gamepad1.x) {
             Robot.updateAlliance("RED");
+        }
+    }
+
+    private void handleStandalonePoseButton() {
+        if (gamepad1.aWasPressed()) {
+            follower.setPose(STANDALONE_START_POSE);
+            autoAimAvailable = true;
+            awaitingInitialPinpointPose = true;
+            turretTracker.resetForPoseChange();
         }
     }
 
