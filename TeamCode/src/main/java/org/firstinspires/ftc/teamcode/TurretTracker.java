@@ -13,6 +13,8 @@ public final class TurretTracker {
     private static final LimelightVision.AprilTagReading NO_READING =
             LimelightVision.AprilTagReading.empty(false, Collections.emptyList());
 
+    private static final double PRE_AIM_RESUME_SPEED_IN_PER_SEC = 24.0;
+    private static final double PRE_AIM_MAX_SPEED_IN_PER_SEC = 30.0;
     private static final double ZONE_COARSE_POWER = 0.30;
     private static final double ZONE_FINE_POWER = 0.18;
     private static final double ZONE_POWER_CHANGE_PER_SEC = 1.25;
@@ -182,8 +184,8 @@ public final class TurretTracker {
 
     static boolean withinPreAimSpeed(double speed, double turnSpeed, boolean alreadyAiming) {
         // Require a slower speed to start than to continue, so small fluctuations do not chatter.
-        return alreadyAiming ? speed <= 18.0 && turnSpeed <= 45.0
-                : speed <= 14.0 && turnSpeed <= 35.0;
+        return alreadyAiming ? speed <= PRE_AIM_MAX_SPEED_IN_PER_SEC && turnSpeed <= 45.0
+                : speed <= PRE_AIM_RESUME_SPEED_IN_PER_SEC && turnSpeed <= 35.0;
     }
 
     private void updateAutomaticZoneAim(AimMode mode, boolean hasPose, long nowMs, double dt) {

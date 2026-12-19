@@ -10,8 +10,8 @@ The tracker measures the robot’s Pinpoint pose in Pedro inches. Both alliances
 
 | Motion condition | Current limits |
 | --- | --- |
-| Start or resume automatic pre-aim | At or below 14 in/s and 35°/s |
-| Continue pre-aim | At or below 18 in/s and 45°/s |
+| Start or resume automatic pre-aim | At or below 24 in/s and 35°/s |
+| Continue pre-aim | At or below 30 in/s and 45°/s |
 | Begin settling for Limelight fine aim | At or below 3 in/s and 8°/s for the start of a 250 ms settling interval |
 | Leave the near-stop state | Above 5 in/s or 12°/s |
 

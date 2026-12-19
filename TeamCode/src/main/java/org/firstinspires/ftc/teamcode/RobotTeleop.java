@@ -40,7 +40,7 @@ public class RobotTeleop extends OpMode {
     private static final double DEAD_ZONE = 0.1;
     private static final int RPM_TRIM_STEP = 10;
     private static final double AIM_TRIM_STEP_DEG = 0.5;
-    private static final Pose STANDALONE_START_POSE = new Pose(56.0, 8.0, Math.toRadians(180.0));
+    private static final Pose STANDALONE_START_POSE = new Pose(56.0, 8.0, Math.toRadians(90.0));
     private boolean isRapidFireOn = false;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
@@ -84,7 +84,9 @@ public class RobotTeleop extends OpMode {
         Pose startPose = follower.pose();
         telemetry.addData("Starting pose", "(%.1f, %.1f, %.0f°)%s", startPose.x(), startPose.y(),
                 Math.toDegrees(startPose.heading()), autoAimAvailable ? "" : " | NO FIELD START");
-        telemetry.addLine("G1 A / Cross sets the field pose to (56, 8, 180°)");
+        telemetry.addData("G1 A / Cross", "Set pose to (%.0f, %.0f, %.0f°)",
+                STANDALONE_START_POSE.x(), STANDALONE_START_POSE.y(),
+                Math.toDegrees(STANDALONE_START_POSE.heading()));
         if (ENABLE_FLOWER_ARM_DEBUG_TELEMETRY || ENABLE_DEBUG_TELEMETRY) {
             flowerArm.addTelemetry(telemetry);
         }

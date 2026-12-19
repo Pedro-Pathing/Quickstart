@@ -45,11 +45,11 @@ public class TurretTrackerLogicTest {
 
     @Test
     public void preAimUsesBothTranslationAndRotationWithHysteresis() {
-        assertTrue(TurretTracker.withinPreAimSpeed(14.0, 35.0, false));
-        assertFalse(TurretTracker.withinPreAimSpeed(15.0, 0.0, false));
+        assertTrue(TurretTracker.withinPreAimSpeed(24.0, 35.0, false));
+        assertFalse(TurretTracker.withinPreAimSpeed(24.1, 0.0, false));
         assertFalse(TurretTracker.withinPreAimSpeed(0.0, 40.0, false));
-        assertTrue(TurretTracker.withinPreAimSpeed(18.0, 45.0, true));
-        assertFalse(TurretTracker.withinPreAimSpeed(18.1, 0.0, true));
+        assertTrue(TurretTracker.withinPreAimSpeed(30.0, 45.0, true));
+        assertFalse(TurretTracker.withinPreAimSpeed(30.1, 0.0, true));
         assertFalse(TurretTracker.withinPreAimSpeed(0.0, 45.1, true));
         assertFalse(TurretTracker.withinPreAimSpeed(Double.NaN, 0.0, true));
     }
