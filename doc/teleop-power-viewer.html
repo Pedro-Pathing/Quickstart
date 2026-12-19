@@ -40,7 +40,7 @@
   </div>
   <p id="motor-note" class="note"></p>
   <div id="motors" class="grid"></div>
-  <h2>Servo rails and commanded positions</h2>
+  <h2>Servo rails and mechanism status</h2>
   <p class="note">Each rail measures the whole hub’s servo bank. The config lists only the gate on Control and only the flower on Expansion.</p>
   <div id="servos" class="grid"></div>
   <h2>Run context</h2>
@@ -253,8 +253,11 @@
       ["Gate hub rail", row => 5 * row.control_servo_rail_a],
       ["Flower hub rail", row => 5 * row.expansion_servo_rail_a],
     ]);
-    plot(servos, "Servo position commands", "0–1", [
-      field("Gate", "gateServo_position"), field("Flower", "flowerServo_position"),
+    const flowerSignal = "flowerLimit_pressed" in rows[0]
+      ? field("Flower home switch (1 = pressed)", "flowerLimit_pressed")
+      : field("Flower position command", "flowerServo_position");
+    plot(servos, "Gate position and flower arm", "0–1", [
+      field("Gate position command", "gateServo_position"), flowerSignal,
     ], [0, 1]);
     const context = clearCharts("context");
     plot(context, "Hub input voltage", "V", [

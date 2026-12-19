@@ -3,8 +3,6 @@ package org.firstinspires.ftc.teamcode;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-import java.util.List;
-
 public class DiagnosticLogicTest {
 
     @Test
@@ -50,106 +48,64 @@ public class DiagnosticLogicTest {
         assertEquals(0.85, intake.getPower(), 1e-6);
         intake.shootArtifacts();
         assertEquals(0.60, intake.getPower(), 1e-6);
+        assertTrue(intake.isFeeding());
         intake.intakeStop();
         assertEquals(0.0, intake.getPower(), 1e-6);
+        assertFalse(intake.isFeeding());
     }
 
     @Test
-    public void testCargoTrackerQueueLogic() {
-        VoltageCargoTracker tracker = new VoltageCargoTracker();
-
-        // Initially empty
-        assertEquals(0, tracker.getCount());
+    public void testPollenCountStopsAtCapacityAndZero() {
+        PollenTracker tracker = new PollenTracker(null, null);
         assertTrue(tracker.isEmpty());
-        assertFalse(tracker.isFull());
+        assertFalse(tracker.removePollen());
 
-        // Add 4 items up to capacity
-        assertTrue(tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN));
-        assertEquals(1, tracker.getCount());
-        assertEquals(1, tracker.getPollenCount());
-        assertEquals(0, tracker.getNectarCount());
-
-        assertTrue(tracker.addCargo(VoltageCargoTracker.CargoType.NECTAR));
-        assertEquals(2, tracker.getCount());
-        assertEquals(1, tracker.getPollenCount());
-        assertEquals(1, tracker.getNectarCount());
-
-        assertTrue(tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN));
-        assertTrue(tracker.addCargo(VoltageCargoTracker.CargoType.NECTAR));
-
-        // Now full (4/4)
-        assertEquals(4, tracker.getCount());
+        for (int count = 1; count <= PollenTracker.MAX_CAPACITY; count++) {
+            assertTrue(tracker.addPollen());
+            assertEquals(count, tracker.getCount());
+        }
         assertTrue(tracker.isFull());
-        assertEquals(2, tracker.getPollenCount());
-        assertEquals(2, tracker.getNectarCount());
-
-        // 5th item should be rejected (capacity capped at 4)
-        assertFalse(tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN));
-        assertEquals(4, tracker.getCount());
-
-        // Verify FIFO order: 1st in was POLLEN
-        VoltageCargoTracker.CargoType popped1 = tracker.popShooterCargo();
-        assertEquals(VoltageCargoTracker.CargoType.POLLEN, popped1);
+        assertFalse(tracker.addPollen());
+        assertTrue(tracker.removePollen());
         assertEquals(3, tracker.getCount());
-
-        // 2nd in was NECTAR
-        VoltageCargoTracker.CargoType popped2 = tracker.popShooterCargo();
-        assertEquals(VoltageCargoTracker.CargoType.NECTAR, popped2);
-        assertEquals(2, tracker.getCount());
-
-        // Test clear
         tracker.clear();
-        assertEquals(0, tracker.getCount());
         assertTrue(tracker.isEmpty());
     }
 
     @Test
-    public void testCargoTrackerPopEmptyReturnsNull() {
-        VoltageCargoTracker tracker = new VoltageCargoTracker();
-        assertNull(tracker.popShooterCargo());
-        assertNull(tracker.popEjectCargo());
-    }
+    public void testPollenTrackerCountsVoltageDipsAndReverseEjection() {
+        PollenTracker tracker = new PollenTracker(null, null);
 
-    @Test
-    public void testCargoTrackerReverseEject() {
-        VoltageCargoTracker tracker = new VoltageCargoTracker();
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
-        tracker.addCargo(VoltageCargoTracker.CargoType.NECTAR);
+        tracker.processVoltageSample(12.00, 0, 0, 1000);
+        tracker.processVoltageSample(11.80, 1, 0, 1100);
+        tracker.processVoltageSample(11.90, 1, 0, 1150);
+        assertEquals(1, tracker.getCount());
 
-        // popEjectCargo pops from the back (LIFO for intake ejection)
-        VoltageCargoTracker.CargoType ejected = tracker.popEjectCargo();
-        assertEquals(VoltageCargoTracker.CargoType.NECTAR, ejected);
+        tracker.processVoltageSample(12.00, 0, 0, 1200);
+        tracker.processVoltageSample(11.50, 1, 0, 1400);
+        tracker.processVoltageSample(11.70, 1, 0, 1450);
+        assertEquals(2, tracker.getCount());
+
+        tracker.processVoltageSample(12.00, 0, 0, 1500);
+        tracker.processVoltageSample(11.80, -1, 0, 1700);
+        tracker.processVoltageSample(11.90, -1, 0, 1750);
         assertEquals(1, tracker.getCount());
     }
 
     @Test
-    public void testCargoListCopySafety() {
-        VoltageCargoTracker tracker = new VoltageCargoTracker();
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
+    public void testPollenFullCapacityAlert() {
+        PollenTracker tracker = new PollenTracker(null, null);
+        for (int count = 1; count < PollenTracker.MAX_CAPACITY; count++) {
+            assertTrue(tracker.addPollen());
+            assertFalse(tracker.checkAndClearFullCapacityAlert());
+        }
 
-        List<VoltageCargoTracker.CargoType> list = tracker.getCargoList();
-        assertEquals(1, list.size());
-        list.clear(); // mutating the returned list should not affect the internal queue
-
-        assertEquals(1, tracker.getCount());
-    }
-
-    @Test
-    public void testCargoFullCapacityAlert() {
-        VoltageCargoTracker tracker = new VoltageCargoTracker();
-        assertFalse(tracker.checkAndClearFullCapacityAlert());
-
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
-        assertFalse(tracker.checkAndClearFullCapacityAlert());
-
-        // Adding 4th ball hits capacity
-        tracker.addCargo(VoltageCargoTracker.CargoType.POLLEN);
+        assertTrue(tracker.addPollen());
         assertTrue(tracker.checkAndClearFullCapacityAlert());
-
-        // Subsequent check returns false (cleared)
         assertFalse(tracker.checkAndClearFullCapacityAlert());
+        assertTrue(tracker.removePollen());
+        assertTrue(tracker.addPollen());
+        assertTrue(tracker.checkAndClearFullCapacityAlert());
     }
 
     @Test

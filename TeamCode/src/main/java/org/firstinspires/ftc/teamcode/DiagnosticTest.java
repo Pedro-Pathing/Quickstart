@@ -34,8 +34,7 @@ import java.util.Locale;
  *       D-Pad Left/Right selects Manual Power / Static Offset / Invert, D-Pad Up/Down tunes live.</li>
  *   <li><b>[5] GATE</b>: A toggles Open/Closed, D-Pad Left/Right selects Closed vs Open position,
  *       D-Pad Up/Down tunes servo position (±0.02) and moves the gate immediately.</li>
- *   <li><b>[6] FLOWER ARM</b>: A toggles Up/Down, D-Pad Left/Right selects Up vs Down position,
- *       D-Pad Up/Down tunes servo position (±0.02). In continuous mode, D-Pad Up raises and Down lowers.</li>
+ *   <li><b>[6] FLOWER ARM</b>: D-Pad Up returns home, D-Pad Down lowers.</li>
  *   <li><b>[7] LIMELIGHT LUT</b>: Live AprilTag distance + auto-track, A toggles flywheel,
  *       D-Pad Up/Down tunes RPM (±10), RB shoots, Start records (distance, RPM) pair.</li>
  *   <li><b>[8] FULL TELEOP</b>: Integrated competition TeleOp test.</li>
@@ -86,7 +85,7 @@ public class DiagnosticTest extends OpMode {
     // ── Subsystems ─────────────────────────────────────────────────
     private Follower follower;
     private Robot robot;
-    private TurretTracker tracker;
+    private DiagnosticTurretTracker tracker;
     private FlowerArm flowerArm;
     private DcMotorEx leftFrontMotor, rightFrontMotor, leftRearMotor, rightRearMotor;
 
@@ -131,12 +130,6 @@ public class DiagnosticTest extends OpMode {
     private boolean gateCommandedOpen = false;
     private int selectedGateParam = 0; // 0 = Closed/Default Pos, 1 = Open Pos
 
-    // ── Flower Arm Tuner State ─────────────────────────────────────
-    private double flowerUpPos = FlowerArm.UP_POSITION;
-    private double flowerDownPos = FlowerArm.DOWN_POSITION;
-    private boolean flowerCommandedDown = false;
-    private int selectedFlowerParam = 0; // 0 = Up Pos, 1 = Down Pos
-
     // ── Limelight LUT Tuner State ──────────────────────────────────
     private int lutRpm = Shooter.TELEOP_RPM;
     private boolean lutFlywheelOn = false;
@@ -151,8 +144,7 @@ public class DiagnosticTest extends OpMode {
         follower.setPose(new Pose(0, 0, 0));
 
         robot = new Robot(hardwareMap, telemetry);
-        tracker = new TurretTracker(robot);
-        tracker.setAlliance(Robot.currentAlliance);
+        tracker = new DiagnosticTurretTracker(robot);
         tracker.start();
 
         flowerArm = FlowerArm.tryCreate(hardwareMap);
@@ -245,7 +237,7 @@ public class DiagnosticTest extends OpMode {
                 loopGate(aEdge, upEdge, downEdge, leftEdge, rightEdge);
                 break;
             case FLOWER_ARM:
-                loopFlowerArm(aEdge, upEdge, downEdge, leftEdge, rightEdge);
+                loopFlowerArm();
                 break;
             case LIMELIGHT_LUT:
                 loopLimelightLut(aEdge, xEdge, startEdge, upEdge, downEdge);
@@ -269,8 +261,7 @@ public class DiagnosticTest extends OpMode {
         turretAutoTrack = false;
         lutFlywheelOn = false;
         if (tracker != null) {
-            tracker.cancelReturnToZero();
-            tracker.resetControllerState();
+            tracker.standby();
         }
         currentMode = newMode;
         if (modeSwitchTimer != null) {
@@ -514,23 +505,17 @@ public class DiagnosticTest extends OpMode {
                 tracker.adjustStaticOffsetDeg(dir * 0.5);
             } else if (selectedTurretParam == 2) {
                 tracker.toggleInvertTurretDirection();
-                tracker.resetControllerState();
             }
         }
 
         if (yEdge) {
             turretAutoTrack = !turretAutoTrack;
             if (!turretAutoTrack) {
-                tracker.cancelReturnToZero();
-                robot.turret.stop();
+                tracker.standby();
             }
         }
         if (xEdge) {
-            TurretTracker.FieldHalf next = (tracker.getActiveFieldHalf() == TurretTracker.FieldHalf.RED_SIDE)
-                    ? TurretTracker.FieldHalf.BLUE_SIDE
-                    : TurretTracker.FieldHalf.RED_SIDE;
-            tracker.setFieldHalf(next);
-            tracker.resetControllerState();
+            tracker.flipFieldHalf();
         }
         if (backEdge) {
             tracker.zeroTurretEncoder();
@@ -547,7 +532,7 @@ public class DiagnosticTest extends OpMode {
             manualPower = turretTestPower * gamepad1.right_trigger;
         }
 
-        tracker.update(turretAutoTrack, false, manualPower);
+        tracker.update(turretAutoTrack, manualPower, null);
 
         telemetry.addLine("[PROMPT] Jog with LT/RT, B=Zero Turret, Back=Calibrate 0°:");
         telemetry.addLine("  Y: Toggle LL AutoTrack | X: Flip Red/Blue Pipe");
@@ -600,56 +585,21 @@ public class DiagnosticTest extends OpMode {
     }
 
     // ════════════════════════════════════════════════════════════════
-    //  [6] FLOWER ARM DIAGNOSTIC & POSITION TUNER
+    //  [6] FLOWER ARM DIAGNOSTIC
     // ════════════════════════════════════════════════════════════════
-    private void loopFlowerArm(boolean aEdge, boolean upEdge, boolean downEdge,
-                               boolean leftEdge, boolean rightEdge) {
+    private void loopFlowerArm() {
         if (flowerArm == null) {
             telemetry.addData("Flower Arm", "NOT CONNECTED");
             return;
         }
-        if (flowerArm.isContinuous()) {
-            if (gamepad1.dpad_up) {
-                flowerArm.raise();
-            } else if (gamepad1.dpad_down) {
-                flowerArm.lower();
-            }
-            flowerArm.update();
-            telemetry.addLine("D-Pad Up: Raise/home | Down: Lower from home");
-            flowerArm.addTelemetry(telemetry);
-            return;
+        if (gamepad1.dpad_up) {
+            flowerArm.home();
+        } else if (gamepad1.dpad_down) {
+            flowerArm.lower();
         }
-
-        if (leftEdge || rightEdge) {
-            selectedFlowerParam = (selectedFlowerParam == 0) ? 1 : 0;
-        }
-        if (upEdge) {
-            if (selectedFlowerParam == 0) {
-                flowerUpPos = clampServoPos(flowerUpPos + 0.02);
-            } else {
-                flowerDownPos = clampServoPos(flowerDownPos + 0.02);
-            }
-        } else if (downEdge) {
-            if (selectedFlowerParam == 0) {
-                flowerUpPos = clampServoPos(flowerUpPos - 0.02);
-            } else {
-                flowerDownPos = clampServoPos(flowerDownPos - 0.02);
-            }
-        }
-
-        if (aEdge) {
-            flowerCommandedDown = !flowerCommandedDown;
-        }
-
-        double targetPos = flowerCommandedDown ? flowerDownPos : flowerUpPos;
-        flowerArm.setTuningPosition(targetPos);
-
-        telemetry.addLine("[PROMPT] Press A to toggle UP/DOWN, tune with D-Pad:");
-        telemetry.addLine("  D-Pad L/R: Select Up vs Down Pos | Up/Down: ±0.02");
+        flowerArm.update();
+        telemetry.addLine("D-Pad Up returns home, Down lowers from home.");
         flowerArm.addTelemetry(telemetry);
-        telemetry.addData("Tuned Positions", "%sUp=%.2f | %sDown=%.2f",
-                selectedFlowerParam == 0 ? ">" : "", flowerUpPos,
-                selectedFlowerParam == 1 ? ">" : "", flowerDownPos);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -663,11 +613,7 @@ public class DiagnosticTest extends OpMode {
             else robot.shooter.stopFlyWheel();
         }
         if (xEdge) {
-            TurretTracker.FieldHalf next = (tracker.getActiveFieldHalf() == TurretTracker.FieldHalf.RED_SIDE)
-                    ? TurretTracker.FieldHalf.BLUE_SIDE
-                    : TurretTracker.FieldHalf.RED_SIDE;
-            tracker.setFieldHalf(next);
-            tracker.resetControllerState();
+            tracker.flipFieldHalf();
         }
         if (upEdge) {
             lutRpm = (int) stepValue(lutRpm, 10, 0, 2600);
@@ -684,7 +630,7 @@ public class DiagnosticTest extends OpMode {
         follower.manual(yInput * 0.6, xInput * 0.6, turnInput * 0.6);
         follower.update();
 
-        tracker.update(true, false, 0.0);
+        tracker.update(true, 0.0, null);
 
         if (gamepad1.right_bumper && !gamepad1.left_bumper) {
             robot.gate.open();
@@ -736,12 +682,12 @@ public class DiagnosticTest extends OpMode {
 
         Pose currentPose = follower.pose();
         double drivetrainMagnitude = (Math.abs(xInput) + Math.abs(yInput) + Math.abs(turnInput)) * powerScale;
-        robot.cargoTracker.update(drivetrainMagnitude);
+        robot.pollenTracker.update(drivetrainMagnitude);
 
         double manualTurret = 0.0;
         if (gamepad2.dpad_left && !gamepad2.dpad_right) manualTurret = Turret.DEFAULT_TURRET_POWER;
         else if (gamepad2.dpad_right && !gamepad2.dpad_left) manualTurret = -Turret.DEFAULT_TURRET_POWER;
-        tracker.update(true, false, manualTurret, currentPose);
+        tracker.update(true, manualTurret, currentPose);
 
         if (gamepad2.x) robot.shooter.startFarShoot();
         else if (gamepad2.b) robot.shooter.startCloseShoot();
@@ -762,11 +708,11 @@ public class DiagnosticTest extends OpMode {
         }
 
         telemetry.addLine("[TELEOP INTEGRATION TEST]");
-        telemetry.addData("Alliance / Side", "%s (%s)", Robot.currentAlliance, tracker.getActiveFieldHalf());
+        telemetry.addData("Alliance", Robot.currentAlliance);
         telemetry.addData("Pose", "(%.1f, %.1f) @ %.1f°", currentPose.x(), currentPose.y(), Math.toDegrees(currentPose.heading()));
         telemetry.addData("Flywheel", "Target=%d | Actual=%.1f", robot.shooter.getCurrentRPM(), robot.shooter.getVelocity());
         tracker.addTelemetry(telemetry);
-        robot.cargoTracker.addTelemetry(telemetry);
+        robot.pollenTracker.addTelemetry(telemetry);
     }
 
     // ── Pure Calculation Helpers (Unit-Testable) ──────────────────

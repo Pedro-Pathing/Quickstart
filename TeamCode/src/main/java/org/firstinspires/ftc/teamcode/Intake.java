@@ -12,6 +12,7 @@ public class Intake {
     private double intakePower = DEFAULT_INTAKE_POWER;
     private double shootingPower = DEFAULT_SHOOTING_POWER;
     private double currentPower = 0.0;
+    private boolean feeding;
 
     public Intake(HardwareMap hardwareMap) {
         if (hardwareMap != null) {
@@ -22,6 +23,7 @@ public class Intake {
     }
 
     public void setPower(double power) {
+        feeding = false;
         currentPower = Math.max(-1.0, Math.min(1.0, power));
         if (intakeMotor != null) {
             intakeMotor.setPower(currentPower);
@@ -61,6 +63,11 @@ public class Intake {
 
     public void shootArtifacts() {
         setPower(shootingPower);
+        feeding = true;
+    }
+
+    boolean isFeeding() {
+        return feeding;
     }
 
     public void intakeStop() {
