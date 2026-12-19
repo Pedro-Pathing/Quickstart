@@ -189,7 +189,8 @@ final class TurretAngleController {
 
         double maxChange = Math.max(0.01, slew * Math.max(dt, 0.001));
         double change = Math.max(-maxChange, Math.min(maxChange, requested - previousPower));
-        return previousPower + change;
+        // When changing aim modes, the new cap takes precedence over ramping down from the old cap.
+        return Math.max(-powerLimit, Math.min(powerLimit, previousPower + change));
     }
 
     static double applySoftLimit(double power, double angle, double limit, boolean inverted) {

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 
 /** Field targets and shooting locations, in Pedro field inches. */
 final class HiveFieldMap {
@@ -15,6 +16,7 @@ final class HiveFieldMap {
             {0, FIELD_SIZE_IN - FENCE_DEPTH_IN, FIELD_SIZE_IN, FIELD_SIZE_IN}
     };
     private static final double ZONE_ENTRY_MARGIN_IN = 2.0;
+    private static final double APPROACH_LOOKAHEAD_SEC = 0.4;
 
     enum Hive {
         // Goal coordinates from the Pinpoint field calibration.
@@ -54,6 +56,16 @@ final class HiveFieldMap {
             return blue ? Hive.BLUE_HIGH : Hive.RED_HIGH;
         }
         return blue ? Hive.BLUE_LOW : Hive.RED_LOW;
+    }
+
+    /** Returns the HIVE for a projected zone entry using Pinpoint's field-relative velocity. */
+    static Hive approachedHive(Pose pose, Velocity velocity, boolean blue) {
+        if (velocity == null || !Double.isFinite(velocity.vx) || !Double.isFinite(velocity.vy)) {
+            return null;
+        }
+        Pose projected = new Pose(pose.x() + velocity.vx * APPROACH_LOOKAHEAD_SEC,
+                pose.y() + velocity.vy * APPROACH_LOOKAHEAD_SEC, pose.heading());
+        return inShootingZone(projected, false) ? select(blue, projected.y()) : null;
     }
 
     static boolean inShootingZone(Pose pose, boolean wasInZone) {
