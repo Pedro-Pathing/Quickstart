@@ -8,11 +8,15 @@ After Play, Gamepad 1 A selects Pinpoint only, B selects Pinpoint plus Limelight
 
 The tracker measures the robot’s Pinpoint pose in Pedro inches. Both alliances use the same two shooting strips, one and a half 24-inch tiles deep. In `HiveFieldMap.java`, change `FENCE_DEPTH_TILES` to adjust the depth of both strips. With `1.5` tiles, the rectangles are `{0, 0, 144, 36}` and `{0, 108, 144, 144}`. Edit `SHOOTING_ZONES` directly to give a strip different X limits or replace it with smaller rectangles. Each row is `{min X, min Y, max X, max Y}`. `ZONE_ENTRY_MARGIN_IN` requires the robot pose to be 2 inches inside before entering and retains aim until the actual boundary is crossed.
 
+Outside a zone, the tracker projects the robot's field position 0.4 seconds ahead using Pinpoint velocity. If the projection reaches a zone with its entry margin, Pinpoint pre-aims at that zone's HIVE using the current robot pose. This shows as `PINPOINT APPROACH AIM`. Pre-aim stops when the projected path misses the zone, and Limelight starts polling after the robot enters it. Change `APPROACH_LOOKAHEAD_SEC` in `HiveFieldMap.java` to tune the lead time.
+
 | Motion condition | Current limits |
 | --- | --- |
 | Pinpoint pre-aim inside a shooting zone | Any chassis speed or turn rate, within turret travel limits |
 | Begin settling for Limelight fine aim | At or below 3 in/s and 8°/s for the start of a 250 ms settling interval |
 | Leave the near-stop state | Above 5 in/s or 12°/s |
+
+Pinpoint pre-aim can use up to 45% motor power, with a power ramp of 2.0 per second. Limelight fine aim uses a separate 18% cap and a 1.25-per-second ramp.
 
 ## Archived prototype
 

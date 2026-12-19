@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -41,6 +42,28 @@ public class TurretTrackerLogicTest {
         assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 109, 0), false));
         assertTrue(HiveFieldMap.inShootingZone(new Pose(72, 108, 0), true));
         assertFalse(HiveFieldMap.inShootingZone(new Pose(72, 107.9, 0), true));
+    }
+
+    @Test
+    public void approachSelectsTheHiveForTheProjectedFenceZone() {
+        // Velocity is field-relative even when the chassis is facing along the fence.
+        Pose lowApproach = new Pose(72.0, 45.0, 0.0);
+        Pose highApproach = new Pose(72.0, 99.0, Math.PI);
+        assertSame(HiveFieldMap.Hive.RED_LOW, HiveFieldMap.approachedHive(
+                lowApproach, new Velocity(0.0, -30.0, 0.0), false));
+        assertSame(HiveFieldMap.Hive.BLUE_HIGH, HiveFieldMap.approachedHive(
+                highApproach, new Velocity(0.0, 30.0, 0.0), true));
+    }
+
+    @Test
+    public void approachRequiresMotionIntoTheZoneWithinTheLookahead() {
+        Pose pose = new Pose(72.0, 45.0, 0.0);
+        assertNull(HiveFieldMap.approachedHive(pose, null, false));
+        assertNull(HiveFieldMap.approachedHive(pose, new Velocity(0, Double.NaN, 0), false));
+        assertNull(HiveFieldMap.approachedHive(pose, Velocity.zero(), false));
+        assertNull(HiveFieldMap.approachedHive(pose, new Velocity(30.0, 0.0, 0.0), false));
+        assertNull(HiveFieldMap.approachedHive(pose, new Velocity(0.0, 30.0, 0.0), false));
+        assertNull(HiveFieldMap.approachedHive(pose, new Velocity(0.0, -25.0, 0.0), false));
     }
 
     @Test
@@ -200,6 +223,14 @@ public class TurretTrackerLogicTest {
                 30.0, 0.0, 0.0, 0.02, 1.0, 0.30, 1.25, false), 1e-6);
         assertEquals(-0.195, TurretAngleController.computeAimPower(
                 10.0, 0.0, 0.0, 0.05, 1.5, 0.55, 5.0, true), 1e-6);
+    }
+
+    @Test
+    public void fineAimImmediatelyEnforcesItsPowerCapAfterCoarseAim() {
+        assertEquals(0.18, TurretAngleController.computeAimPower(
+                10.0, 0.0, 0.45, 0.02, 1.0, 0.18, 1.25, false), 1e-6);
+        assertEquals(-0.18, TurretAngleController.computeAimPower(
+                -10.0, 0.0, -0.45, 0.02, 1.0, 0.18, 1.25, false), 1e-6);
     }
 
     @Test
