@@ -31,7 +31,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
-
+@Disabled
 @Autonomous(name = "ExpTwoFlowerStartTitleTwo", group = "Autonomous")
 public class ExpTwoFlowerStartTitleTwo extends LinearOpMode {
 
