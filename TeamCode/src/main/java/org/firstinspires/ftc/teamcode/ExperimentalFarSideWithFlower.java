@@ -32,8 +32,8 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@Autonomous(name = "FarSideButtOutFlowerAuto", group = "Autonomous")
-public class FarSideButtOutFlowerAuto extends LinearOpMode {
+@Autonomous(name = "ExperimentalFarSideWithFlower", group = "Autonomous")
+public class ExperimentalFarSideWithFlower extends LinearOpMode {
 
     private Follower follower;
 
@@ -160,7 +160,7 @@ public class FarSideButtOutFlowerAuto extends LinearOpMode {
         // Save start pose to PoseStorage immediately on init
         PoseStorage.lastPose = start;
 
-        telemetry.addData("Status", "Initialized FarSideButtOutFlowerAuto");
+        telemetry.addData("Status", "Initialized ExperimentalFarSideWithFlower");
         telemetry.update();
 
         waitForStart();
