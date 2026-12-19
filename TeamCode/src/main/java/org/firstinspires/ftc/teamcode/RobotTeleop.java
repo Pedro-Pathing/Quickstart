@@ -42,6 +42,7 @@ public class RobotTeleop extends OpMode {
     private static final double AIM_TRIM_STEP_DEG = 0.5;
     private static final Pose STANDALONE_START_POSE = new Pose(56.0, 8.0, Math.toRadians(90.0));
     private boolean isRapidFireOn = false;
+    private boolean manualFeedReady;
     private boolean oldGamepad2LeftStickButton;
     private boolean oldGamepad2RightStickButton;
     private FlowerArm flowerArm;
@@ -163,7 +164,13 @@ public class RobotTeleop extends OpMode {
         oldGamepad2RightStickButton = gamepad2.right_stick_button;
 
         // ------------------ GATE CONTROLS ------------------
-        if (gamepad2.right_bumper) {
+        if (!gamepad2.right_bumper) {
+            manualFeedReady = false;
+        } else if (!manualFeedReady && robot.shooter.getCurrentRPM() > 0
+                && robot.shooter.reachedSpeed()) {
+            manualFeedReady = true;
+        }
+        if (gamepad2.right_bumper && manualFeedReady) {
             robot.gate.open();
         } else {
             robot.gate.close();
@@ -195,8 +202,8 @@ public class RobotTeleop extends OpMode {
                 isRapidFireOn = false;
             }
         } else if (gamepad2.right_bumper) {
-            // Manual Shooting Feed (Right Bumper): wait for flywheel speed before feeding.
-            if (robot.shooter.reachedSpeed()) {
+            // Wait once for speed, then feed continuously through normal velocity dips.
+            if (manualFeedReady) {
                 robot.intake.shootArtifacts();
                 if (shootIntervalTimer.milliseconds() > 450 && !robot.pollenTracker.isEmpty()) {
                     robot.pollenTracker.removePollen();
