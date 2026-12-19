@@ -21,7 +21,7 @@ final class HiveFieldMap {
     enum Hive {
         // Goal coordinates from the Pinpoint field calibration.
         RED_LOW("Red Hive 1", Robot.PIPELINE_ID_RED,
-                57.0, 118.0, 30, 37),
+                56.0, 54.0, 30, 37),
         RED_HIGH("Red Hive 2", Robot.PIPELINE_ID_RED_2,
                 57.0, 92.0, 30, 37),
         BLUE_LOW("Blue Hive 1", Robot.PIPELINE_ID_BLUE,
@@ -47,8 +47,12 @@ final class HiveFieldMap {
         }
     }
 
-    static Hive select(boolean blue, double robotY) {
-        return forFieldHalf(blue, robotY >= Robot.FIELD_MIDLINE_Y_IN);
+    /** Returns the alliance's HIVE closest to the given field position. */
+    static Hive select(boolean blue, double robotX, double robotY) {
+        Hive low = blue ? Hive.BLUE_LOW : Hive.RED_LOW;
+        Hive high = blue ? Hive.BLUE_HIGH : Hive.RED_HIGH;
+        return Math.hypot(low.x - robotX, low.y - robotY) <= Math.hypot(high.x - robotX, high.y - robotY)
+                ? low : high;
     }
 
     static Hive forFieldHalf(boolean blue, boolean high) {
@@ -65,7 +69,7 @@ final class HiveFieldMap {
         }
         Pose projected = new Pose(pose.x() + velocity.vx * APPROACH_LOOKAHEAD_SEC,
                 pose.y() + velocity.vy * APPROACH_LOOKAHEAD_SEC, pose.heading());
-        return inShootingZone(projected, false) ? select(blue, projected.y()) : null;
+        return inShootingZone(projected, false) ? select(blue, projected.x(), projected.y()) : null;
     }
 
     static boolean inShootingZone(Pose pose, boolean wasInZone) {

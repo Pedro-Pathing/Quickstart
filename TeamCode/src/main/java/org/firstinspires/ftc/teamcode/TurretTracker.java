@@ -53,6 +53,7 @@ public final class TurretTracker {
     private double stoppedPinpointTarget;
     private boolean stoppedPreAimDone;
     private double fineAimTarget = Double.NaN;
+    private double manualTargetDeg = Double.NaN;  // held turret angle while auto aim is OFF
     private long lastZoneFrameMs;
     private long visionAlignedSinceMs;
 
@@ -101,6 +102,21 @@ public final class TurretTracker {
         motor.cancelReturnToZero();
     }
 
+    /**
+     * Moves the held turret angle by {@code deltaDeg} (+ = counterclockwise/left), starting from the
+     * current angle. Only used while auto aim is OFF.
+     */
+    public void stepTurretTargetDeg(double deltaDeg) {
+        if (!motor.hasAngle()) return;
+        double base = Double.isFinite(manualTargetDeg) ? manualTargetDeg : motor.angle();
+        double limit = TurretAngleController.SOFT_LIMIT_DEG;
+        manualTargetDeg = Math.max(-limit, Math.min(limit, base + deltaDeg));
+    }
+
+    public void clearTurretTarget() {
+        manualTargetDeg = Double.NaN;
+    }
+
     public void adjustStaticOffsetDeg(double offset) {
         limelightVision.adjustStaticOffsetDeg(offset);
     }
@@ -115,6 +131,16 @@ public final class TurretTracker {
         return trackingStatus;
     }
 
+    /** Pinpoint distance (inches) to the hive currently being tracked, or NaN without a pose. */
+    public double getPinpointDistanceInches() {
+        return pinpointDistanceInches;
+    }
+
+    /** HIVE currently being tracked and its Limelight pipeline, e.g. "Red Hive 1 | pipeline 0". */
+    public String getTrackedHiveStatus() {
+        return zoneHive == null ? "NONE (no pose)" : zoneHive.label + " | pipeline " + zoneHive.pipeline;
+    }
+
     public enum AimMode { OFF, PINPOINT_ONLY, PINPOINT_AND_LIMELIGHT }
 
     /** Driver inputs for the zone-gated TeleOp update. */
@@ -123,12 +149,20 @@ public final class TurretTracker {
         final AimMode mode;
         final boolean autoFlywheel;
         final double manualPower;
+        final HiveFieldMap.Hive fixedHive;  // null = closest alliance HIVE
 
         public Inputs(boolean blueAlliance, AimMode mode, boolean autoFlywheel, double manualPower) {
+            this(blueAlliance, mode, autoFlywheel, manualPower, null);
+        }
+
+        /** Always aims at {@code fixedHive} instead of the closest alliance HIVE. */
+        Inputs(boolean blueAlliance, AimMode mode, boolean autoFlywheel, double manualPower,
+               HiveFieldMap.Hive fixedHive) {
             this.blueAlliance = blueAlliance;
             this.mode = mode;
             this.autoFlywheel = autoFlywheel;
             this.manualPower = manualPower;
+            this.fixedHive = fixedHive;
         }
     }
 
@@ -146,9 +180,9 @@ public final class TurretTracker {
         HiveFieldMap.Hive approachHive = hasPose && !inShootingZone
                 ? HiveFieldMap.approachedHive(pose, velocity, inputs.blueAlliance) : null;
         approachingShootingZone = approachHive != null;
-        HiveFieldMap.Hive selectedHive = approachHive;
+        HiveFieldMap.Hive selectedHive = inputs.fixedHive != null ? inputs.fixedHive : approachHive;
         if (hasPose && selectedHive == null) {
-            selectedHive = HiveFieldMap.select(inputs.blueAlliance, pose.y());
+            selectedHive = HiveFieldMap.select(inputs.blueAlliance, pose.x(), pose.y());
         }
         if (selectedHive != zoneHive) {
             endZoneAim();
@@ -176,6 +210,10 @@ public final class TurretTracker {
             targetTurretAngleDeg = 0.0;
             motor.returnToZero(RETURN_TO_ZERO_MAX_POWER, FINE_AND_RETURN_POWER_CHANGE_PER_SEC, controlDt);
             trackingStatus = motor.isReturningToZero() ? "RETURNING TO ZERO" : "ZEROED";
+        } else if (inputs.mode == AimMode.OFF && Double.isFinite(manualTargetDeg)) {
+            endZoneAim();
+            aimAtZoneTarget(manualTargetDeg, 1.0, COARSE_AIM_MAX_POWER, COARSE_AIM_POWER_CHANGE_PER_SEC, controlDt);
+            trackingStatus = String.format(java.util.Locale.US, "MANUAL %.0f°", manualTargetDeg);
         } else {
             updateAutomaticZoneAim(inputs.mode, hasPose, nowMs, controlDt);
         }

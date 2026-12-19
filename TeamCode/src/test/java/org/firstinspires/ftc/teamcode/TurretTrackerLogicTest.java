@@ -19,11 +19,12 @@ public class TurretTrackerLogicTest {
     }
 
     @Test
-    public void fieldHalfSelectsThePipelineForTheSameAlliance() {
-        assertEquals(Robot.PIPELINE_ID_RED, HiveFieldMap.select(false, 12.0).pipeline);
-        assertEquals(Robot.PIPELINE_ID_RED_2, HiveFieldMap.select(false, 132.0).pipeline);
-        assertEquals(Robot.PIPELINE_ID_BLUE, HiveFieldMap.select(true, 12.0).pipeline);
-        assertEquals(Robot.PIPELINE_ID_BLUE_2, HiveFieldMap.select(true, 132.0).pipeline);
+    public void closestHiveSelectsThePipelineForTheSameAlliance() {
+        // Red hives: RED_LOW (56, 54), RED_HIGH (57, 92). Blue: BLUE_LOW (84, 51), BLUE_HIGH (85, 87).
+        assertEquals(Robot.PIPELINE_ID_RED, HiveFieldMap.select(false, 60.0, 12.0).pipeline);
+        assertEquals(Robot.PIPELINE_ID_RED_2, HiveFieldMap.select(false, 60.0, 132.0).pipeline);
+        assertEquals(Robot.PIPELINE_ID_BLUE, HiveFieldMap.select(true, 60.0, 12.0).pipeline);
+        assertEquals(Robot.PIPELINE_ID_BLUE_2, HiveFieldMap.select(true, 60.0, 132.0).pipeline);
     }
 
     @Test
@@ -49,6 +50,7 @@ public class TurretTrackerLogicTest {
         // Velocity is field-relative even when the chassis is facing along the fence.
         Pose lowApproach = new Pose(72.0, 45.0, 0.0);
         Pose highApproach = new Pose(72.0, 99.0, Math.PI);
+        // Projected entry (72, 33) is closer to RED_LOW (56, 54) than RED_HIGH (57, 92).
         assertSame(HiveFieldMap.Hive.RED_LOW, HiveFieldMap.approachedHive(
                 lowApproach, new Velocity(0.0, -30.0, 0.0), false));
         assertSame(HiveFieldMap.Hive.BLUE_HIGH, HiveFieldMap.approachedHive(
