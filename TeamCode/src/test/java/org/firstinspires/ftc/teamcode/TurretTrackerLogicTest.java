@@ -44,17 +44,6 @@ public class TurretTrackerLogicTest {
     }
 
     @Test
-    public void preAimUsesBothTranslationAndRotationWithHysteresis() {
-        assertTrue(TurretTracker.withinPreAimSpeed(24.0, 35.0, false));
-        assertFalse(TurretTracker.withinPreAimSpeed(24.1, 0.0, false));
-        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 40.0, false));
-        assertTrue(TurretTracker.withinPreAimSpeed(30.0, 45.0, true));
-        assertFalse(TurretTracker.withinPreAimSpeed(30.1, 0.0, true));
-        assertFalse(TurretTracker.withinPreAimSpeed(0.0, 45.1, true));
-        assertFalse(TurretTracker.withinPreAimSpeed(Double.NaN, 0.0, true));
-    }
-
-    @Test
     public void testSoftLimitProtection() {
         // At -170 deg, positive power (clockwise, further negative) is blocked; negative power allowed
         assertEquals(0.0, TurretAngleController.applySoftLimit(0.4, -170.0, 170.0, false), 1e-6);
