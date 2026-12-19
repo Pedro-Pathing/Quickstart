@@ -110,30 +110,22 @@ public class DiagnosticLogicTest {
 
     @Test
     public void testShooterLUTInterpolation() {
-        // Test Shooter LUT logic without requiring hardwareMap
-        // We can instantiate Shooter with null hardwareMap if we mock or test pure math methods:
-        // getRpmbyDistance logic is static data driven:
-        // At 60.0 -> 1025
-        // At 167.0 -> 1500
-        // We can verify LUT bounds:
-        // Close data points: 60.0 -> 1025, 84.0 -> 1100, 121.55 -> 1275
-        // Far data points: 145.0 -> 1375, 167.0 -> 1500
-        // Let's verify via the public fields on Shooter:
+        // SHOOTER_LUT: 46.0 -> 1475, 51.9 -> 1500, 58.8 -> 1560
         Shooter shooter = new Shooter(null);
 
-        assertEquals(1025, shooter.getRpmbyDistance(60.0));
-        assertEquals(1100, shooter.getRpmbyDistance(84.0));
-        assertEquals(1500, shooter.getRpmbyDistance(167.0));
+        assertEquals(1475, shooter.getRpmbyDistance(46.0));
+        assertEquals(1500, shooter.getRpmbyDistance(51.9));
+        assertEquals(1560, shooter.getRpmbyDistance(58.8));
 
         // Test below min distance clamps to lowest entry
-        assertEquals(1025, shooter.getRpmbyDistance(50.0));
+        assertEquals(1475, shooter.getRpmbyDistance(30.0));
 
         // Test above max distance clamps to highest entry
-        assertEquals(1500, shooter.getRpmbyDistance(200.0));
+        assertEquals(1560, shooter.getRpmbyDistance(200.0));
 
-        // Test interpolation between 60.0 (1025) and 67.74 (1075)
-        int midRPM = shooter.getRpmbyDistance(63.87);
-        assertTrue(midRPM > 1025 && midRPM < 1075);
+        // Test interpolation between 51.9 (1500) and 58.8 (1560)
+        int midRPM = shooter.getRpmbyDistance(55.35);
+        assertTrue(midRPM > 1500 && midRPM < 1560);
     }
 
     @Test

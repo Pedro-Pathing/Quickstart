@@ -20,7 +20,7 @@ public class Shooter {
     public static final double VELOCITY_F = 12.6;
 
     // Every teleop shooting velocity uses this value
-    public static final int TELEOP_RPM = 1500;
+    public static final int TELEOP_RPM = 1475;
 
     public final int shooterCloseRPM = TELEOP_RPM;
     public final int shooterFarRPM = TELEOP_RPM;
@@ -43,21 +43,9 @@ public class Shooter {
     private static final TreeMap<Double, Double> SHOOTER_LUT = new TreeMap<>();
 
     static {
-        // Close data points
-        SHOOTER_LUT.put(60.0, 1025.0);
-        SHOOTER_LUT.put(67.74, 1075.0);
-        SHOOTER_LUT.put(71.0, 1085.0);
-        SHOOTER_LUT.put(76.43, 1085.0);
-        SHOOTER_LUT.put(84.0, 1100.0);
-        SHOOTER_LUT.put(95.0, 1150.0);
-        SHOOTER_LUT.put(101.0, 1150.0);
-        SHOOTER_LUT.put(107.0, 1150.0);
-        SHOOTER_LUT.put(111.25, 1200.0);
-        SHOOTER_LUT.put(121.55, 1275.0);
-        // Far data points
-        SHOOTER_LUT.put(145.0, 1375.0);
-        SHOOTER_LUT.put(152.0, 1400.0);
-        SHOOTER_LUT.put(167.0, 1500.0);
+        SHOOTER_LUT.put(46.0, 1475.0);
+        SHOOTER_LUT.put(51.9, 1500.0);
+        SHOOTER_LUT.put(58.8, 1560.0);
     }
 
     public DcMotorEx shooterMotor;
@@ -203,7 +191,7 @@ public class Shooter {
     }
 
     public boolean reachedSpeed() {
-        return shooterMotor.getVelocity() + 70 >= currentRPM;
+        return shooterMotor.getVelocity() + 60 >= currentRPM;
     }
 
     public boolean reachMidSpeed() {

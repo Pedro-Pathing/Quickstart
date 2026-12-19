@@ -56,6 +56,7 @@ public class FlywheelPIDFTuner extends OpMode {
 
     // Auto-tune timeline (seconds)
     private static final double MEASURE_SECONDS = 3.0;
+    private static final double FEED_INTAKE_POWER = 0.5;
     private static final double SETTLE_END = 1.5;
     private static final double FEED_START = 2.4;
     private static final double FEED_END = 3.2;
@@ -129,6 +130,7 @@ public class FlywheelPIDFTuner extends OpMode {
         shooterMotor.setZeroPowerBehavior(Shooter.SHOOTER_ZERO_POWER);
 
         intake = new Intake(hardwareMap);
+        intake.setShootingPower(FEED_INTAKE_POWER);
         gate = new Gate(hardwareMap);
         gate.close();
 
