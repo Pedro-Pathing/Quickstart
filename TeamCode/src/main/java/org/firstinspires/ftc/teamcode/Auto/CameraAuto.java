@@ -126,18 +126,20 @@ public class CameraAuto extends LinearOpMode {
         );
         return sequential(
                 waitForTip,
-                //instant(()->launcher.spinUp()),
+                instant(()->launcher.spinUp()),
                 instant(()->intake.setPower(1.0)),
                 follow(follower, path1()),
                 launcher.getShootCommand(),
                 follow(follower, chainedPath()),
                 waitMs(1000),
+                instant(()->launcher.spinUpCustomVelocity(1240)),
                 follow(follower, path5()),
                 waitMs(2000),
                 launcher.getShootCommand(),
-                follow(follower, path6()),
+
                 instant(()->parkArm.setPosition(1.0)),
-                instant(()->intake.setPower(0.0))
+                instant(()->intake.setPower(0.0)),
+                follow(follower, path6())
         );
     }
 
@@ -210,11 +212,11 @@ public class CameraAuto extends LinearOpMode {
                 if (desiredCluster != null && desiredCluster.ftcPose != null) {
                     double x = desiredCluster.ftcPose.range;
                     double calculatedVelocity = (ShooterConstants.Carry / (1.0 + Math.exp(-(ShooterConstants.K * x + ShooterConstants.L)))) + 10+ShooterConstants.regressionOffset;
-                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                    //launcher.spinUpCustomVelocity(calculatedVelocity);
                 } else {
                     double x = distanceToTarget;
                     double calculatedVelocity = (ShooterConstants.x3 * x * x * x + ShooterConstants.x2 * x * x + ShooterConstants.x1 * x + ShooterConstants.x0+10);
-                    launcher.spinUpCustomVelocity(calculatedVelocity);
+                    //launcher.spinUpCustomVelocity(calculatedVelocity);
                 }
             }
 

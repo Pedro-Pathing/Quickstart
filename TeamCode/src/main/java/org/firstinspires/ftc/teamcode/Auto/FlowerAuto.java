@@ -338,9 +338,10 @@ public class FlowerAuto extends LinearOpMode {
 
                 //instant(() -> flowerIntake.setPosition(1.0)),
 
-                follow(follower, path6()),//,
+                //,
                 instant(()->parkArm.setPosition(1.0)),
-                instant(()->intake.setPower(0.0))
+                instant(()->intake.setPower(0.0)),
+                follow(follower, path6())
                 /*timedIntake,
                 launcher.getShootCommand(),
 
