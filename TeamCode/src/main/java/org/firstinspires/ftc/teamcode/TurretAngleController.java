@@ -90,6 +90,37 @@ final class TurretAngleController {
         return true;
     }
 
+    // Keep the calibrated zero and the encoder's fractional turn. Only repair whole turns.
+    double recoveryCandidate(double hiveBearing, double opticalError) {
+        if (!calibrated || !hasAngle()) return Double.NaN;
+        return resolveRecoveryAngle(rawAngle, zeroEncoderAngle, encoderDirection, hiveBearing, opticalError);
+    }
+
+    static double resolveRecoveryAngle(double raw, double zero, double direction,
+                                       double hiveBearing, double opticalError) {
+        // The camera reports clockwise error, whereas the turret angle is CCW positive.
+        double expected = hiveBearing + opticalError;
+        if (!Double.isFinite(expected) || !Double.isFinite(raw) || !Double.isFinite(zero)
+                || Math.abs(direction) != 1.0 || Math.abs(opticalError) > 15.0
+                || Math.abs(hiveBearing) > SOFT_LIMIT_DEG || Math.abs(expected) > SOFT_LIMIT_DEG) {
+            return Double.NaN;
+        }
+        double resolvedZero = resolveZeroEncoderAngle(raw, zero, direction, expected);
+        double candidate = computeTurretAngleDeg(raw, resolvedZero, direction, ENCODER_PER_TURRET);
+        // Adjacent candidates are 130.9 degrees apart. Require a close, unique match.
+        return Math.abs(candidate) <= SOFT_LIMIT_DEG && Math.abs(candidate - expected) <= 12.0
+                ? candidate : Double.NaN;
+    }
+
+    void restoreEncoderTurn(double candidate) {
+        if (!Double.isFinite(candidate) || Math.abs(candidate) > SOFT_LIMIT_DEG) return;
+        stop();
+        returningToZero = false;
+        unwrappedAngle = zeroEncoderAngle + encoderDirection * candidate * ENCODER_PER_TURRET;
+        angle = candidate;
+        velocity = 0.0;
+    }
+
     boolean hasAngle() { return Double.isFinite(angle); }
     boolean isCalibrated() { return calibrated; }
     double angle() { return angle; }

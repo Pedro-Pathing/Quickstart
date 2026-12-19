@@ -12,7 +12,8 @@ import org.firstinspires.ftc.teamcode.pedro.ScaledDrivetrain;
 /**
  * Standard Robot TeleOp for FTC using Pedro Pathing 3.
  * Handles driving, zone-gated turret aim, shooter presets, intake, and pollen tracking.
- * G1 A (Cross) sets the standalone field pose. Back calibrates forward turret zero.
+ * G1 A (Cross) sets the standalone field pose. Back calibrates forward zero during INIT only.
+ * G2 Y (Triangle) recovers the encoder turn from a visible HIVE with tracking off.
  * G1 D-pad Up/Down changes flywheel speed by 25 and D-pad Left/Right trims vision aim.
  * G2 Start centers the turret. G2 B toggles the distance-based (lookup table) shooter.
  * G2 RB shoots once the flywheel is at speed; G2 LB rapid-fires with no speed check.
@@ -109,6 +110,7 @@ public class RobotTeleop extends OpMode {
         gamepad2.dpadDownWasPressed();
         gamepad1.dpadUpWasPressed();
         gamepad1.dpadDownWasPressed();
+        gamepad2.yWasPressed();
         gamepad2.bWasPressed();
         gamepad2.xWasPressed();
         gamepad2.dpadLeftWasPressed();
@@ -291,13 +293,15 @@ public class RobotTeleop extends OpMode {
 
     private void updateTurret() {
         // G2 X toggles tracking; turning it either way drops any manual turret angle
-        if (gamepad2.xWasPressed()) {
+        boolean toggle = gamepad2.xWasPressed();
+        if (toggle) {
             autoAim = !autoAim;
             if (!autoAim) turretTracker.cancelReturnToZero();
             turretTracker.clearTurretTarget();
         }
-        if (gamepad1.backWasPressed()) turretTracker.zeroTurretEncoder();
-        if (gamepad2.startWasPressed()) {
+        boolean recover = gamepad2.yWasPressed();
+        boolean center = gamepad2.startWasPressed();
+        if (center) {
             turretTracker.clearTurretTarget();  // otherwise the turret would swing back after centering
             turretTracker.requestReturnToZero();
         }
@@ -323,6 +327,10 @@ public class RobotTeleop extends OpMode {
         }
         turretTracker.update(pose, pose == null ? null : follower.velocity(),
                 new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), mode, false, 0.0));
+        if (!autoAim) {
+            boolean resetPressed = recover && !toggle && !center && !stepLeft && !stepRight;
+            telemetry.addData("G2 Y / Hive reset", turretTracker.updateHiveReset(resetPressed));
+        }
     }
 
     @Override
