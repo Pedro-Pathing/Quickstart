@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.pedro.ScaledDrivetrain;
  * Standard Robot TeleOp for FTC using Pedro Pathing 3.
  * Handles driving, zone-gated turret aim, shooter presets, intake, and pollen tracking.
  * G1 A (Cross) sets the standalone field pose. Back calibrates forward zero during INIT only.
- * G2 Y (Triangle) recovers the encoder turn from a visible HIVE with tracking off.
+ * G2 Y (Triangle) sets the current turret position as forward for this run with tracking off.
  * G1 D-pad Up/Down changes flywheel speed by 25 and D-pad Left/Right trims vision aim.
  * G2 Start centers the turret. G2 B toggles the distance-based (lookup table) shooter.
  * G2 RB shoots once the flywheel is at speed; G2 LB rapid-fires with no speed check.
@@ -36,6 +36,7 @@ public class RobotTeleop extends OpMode {
     private boolean autoAimAvailable;
     private boolean awaitingInitialPinpointPose;
     private boolean autoAim = true;
+    private String forwardResetStatus;
     private Robot robot;
     private TeleOpPowerMonitor powerMonitor;
 
@@ -327,9 +328,14 @@ public class RobotTeleop extends OpMode {
         }
         turretTracker.update(pose, pose == null ? null : follower.velocity(),
                 new TurretTracker.Inputs("BLUE".equals(Robot.currentAlliance), mode, false, 0.0));
+        if (toggle || center || stepLeft || stepRight) {
+            forwardResetStatus = null;
+        } else if (!autoAim && recover) {
+            forwardResetStatus = turretTracker.resetForwardForSession();
+        }
         if (!autoAim) {
-            boolean resetPressed = recover && !toggle && !center && !stepLeft && !stepRight;
-            telemetry.addData("G2 Y / Hive reset", turretTracker.updateHiveReset(resetPressed));
+            telemetry.addData("G2 Y / Forward reset", forwardResetStatus == null
+                    ? "Point straight ahead, then press Y" : forwardResetStatus);
         }
     }
 

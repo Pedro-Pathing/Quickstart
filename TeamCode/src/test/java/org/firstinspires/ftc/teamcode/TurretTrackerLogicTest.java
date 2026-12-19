@@ -10,6 +10,32 @@ import static org.junit.Assert.*;
 public class TurretTrackerLogicTest {
 
     @Test
+    public void forwardResetDiscardsTurnCountAndTracksAcrossEncoderWrap() {
+        TurretAngleController motor = new TurretAngleController(null, null);
+        for (double degrees : new double[]{0, 120, 240, 350, 350}) {
+            motor.updateSample(degrees / 360 * 3.3, 3.3, 0.02);
+        }
+        assertTrue(Math.abs(motor.angle()) > 120);
+        assertTrue(motor.requestReturnToZero());
+        assertTrue(motor.resetForwardForSession());
+        assertTrue(motor.isCalibrated());
+        assertFalse(motor.isReturningToZero());
+        assertEquals(0, motor.angle(), 1e-6);
+        assertEquals(0, motor.velocity(), 1e-6);
+        motor.updateSample(17.5 / 360 * 3.3, 3.3, 0.02);
+        assertEquals(-10, motor.angle(), 1e-6);
+    }
+
+    @Test
+    public void forwardResetRequiresValidEncoderSample() {
+        TurretAngleController motor = new TurretAngleController(null, null);
+        assertFalse(motor.resetForwardForSession());
+        motor.updateSample(Double.NaN, 3.3, 0.02);
+        assertFalse(motor.resetForwardForSession());
+        assertFalse(motor.isCalibrated());
+    }
+
+    @Test
     public void zeroOrMissingPoseCannotEnableFieldTracking() {
         assertFalse(PinpointHiveTracker.hasFieldPose(null));
         assertFalse(PinpointHiveTracker.hasFieldPose(new Pose(0.0, 0.0, 0.0)));

@@ -56,9 +56,6 @@ public final class TurretTracker {
     private double manualTargetDeg = Double.NaN;  // held turret angle while auto aim is OFF
     private long lastZoneFrameMs;
     private long visionAlignedSinceMs;
-    private HiveFieldMap.Hive recoveryHive;
-    private final HiveResetCheck resetCheck = new HiveResetCheck();
-    private long resetConfirmedUntilMs;
 
     public TurretTracker(Robot robot, double initialTurretAngle) {
         this(new LimelightVision(robot.limelight, robot.hardwareMap, Robot.LIMELIGHT_NAME),
@@ -84,7 +81,6 @@ public final class TurretTracker {
     }
 
     void resetForPoseChange() {
-        stopHiveReset();
         inShootingZone = false;
         approachingShootingZone = false;
         endZoneAim();
@@ -94,6 +90,22 @@ public final class TurretTracker {
     public void zeroTurretEncoder() {
         motor.calibrateZero();
         endZoneAim();
+    }
+
+    // Called after the current loop's encoder sample, with tracking switched off.
+    String resetForwardForSession() {
+        if (!motor.hasAngle()) return "Check turret encoder";
+        if (activeMode != AimMode.OFF || motor.isReturningToZero()
+                || motor.power() != 0.0 || Math.abs(motor.velocity()) > 5.0) {
+            return "Wait for turret to stop, then retry";
+        }
+        clearTurretTarget();
+        motor.stop();
+        motor.resetForwardForSession();
+        targetTurretAngleDeg = Double.NaN;
+        aimErrorDeg = Double.NaN;
+        trackingStatus = "AUTO AIM OFF";
+        return "Forward set to 0° | G2 X resumes aim";
     }
 
     public void requestReturnToZero() {
@@ -188,9 +200,6 @@ public final class TurretTracker {
         if (hasPose && selectedHive == null) {
             selectedHive = HiveFieldMap.select(inputs.blueAlliance, pose.x(), pose.y());
         }
-        if (inputs.mode != AimMode.OFF || selectedHive != zoneHive || !inShootingZone) {
-            stopHiveReset();
-        }
         if (selectedHive != zoneHive) {
             endZoneAim();
             zoneHive = selectedHive;
@@ -200,7 +209,6 @@ public final class TurretTracker {
         chassisSpeed = velocity == null ? Double.NaN : velocity.linSpeed();
         chassisTurnSpeed = velocity == null ? Double.NaN : Math.abs(Math.toDegrees(velocity.omega));
 
-        if (!motor.hasAngle() || !motor.isCalibrated()) stopHiveReset();
         if (!motor.hasAngle()) {
             motor.cancelReturnToZero();
             endZoneAim();
@@ -234,50 +242,6 @@ public final class TurretTracker {
         if (shooter != null && inputs.autoFlywheel && shooter.getCurrentRPM() != targetRpm) {
             shooter.setRPM(targetRpm);
         }
-    }
-
-    // RobotTeleop calls this only after an OFF update. Never queue a press for a later frame.
-    String updateHiveReset(boolean pressed) {
-        if (activeMode != AimMode.OFF || !inShootingZone || zoneHive == null) return "Need pose + shooting zone";
-        if (!motor.hasAngle() || !motor.isCalibrated()) return "Check encoder / zero";
-        long now = System.currentTimeMillis();
-        if (recoveryHive == null) {
-            recoveryHive = zoneHive;
-            limelightVision.start(zoneHive.pipeline);
-        }
-        boolean still = !motor.isReturningToZero() && motor.power() == 0.0
-                && chassisSpeed <= 1.0 && chassisTurnSpeed <= 3.0 && Math.abs(motor.velocity()) <= 5.0;
-        if (!resetCheck.settled(still, now)) {
-            resetConfirmedUntilMs = 0;
-            return "Hold robot and turret still";
-        }
-        if (now < resetConfirmedUntilMs) return "SYNCED | G2 X resumes aim";
-
-        LimelightVision.AprilTagReading reading = limelightVision.update(
-                motor.angle(), zoneHive, resetCheck.stillSinceMs, MAX_VISION_FRAME_AGE_MS);
-        double error = LimelightVision.computeTurretTurnAngleDeg(
-                reading.rawBearingDeg, limelightVision.getStaticOffsetDeg());
-        double candidate = reading.targetVisible
-                ? motor.recoveryCandidate(pinpointHiveAngleRelRobotDeg, error) : Double.NaN;
-        boolean ready = resetCheck.confirm(candidate, limelightVision.getValidatedCaptureTimeMs());
-        if (!reading.targetVisible) return "Aim at HIVE | no fresh tag";
-        if (!Double.isFinite(candidate)) return "Check alignment / pose / zero";
-        if (!ready) return "Checking tag";
-        if (!pressed) return "READY | press Y";
-
-        clearTurretTarget();
-        motor.restoreEncoderTurn(candidate);
-        targetTurretAngleDeg = Double.NaN;
-        resetConfirmedUntilMs = now + 3000;
-        return "SYNCED | G2 X resumes aim";
-    }
-
-    private void stopHiveReset() {
-        if (recoveryHive == null) return;
-        limelightVision.pause();
-        recoveryHive = null;
-        resetCheck.reset();
-        resetConfirmedUntilMs = 0;
     }
 
     private void updateAutomaticZoneAim(AimMode requestedMode, boolean hasPose, long nowMs, double dt) {
