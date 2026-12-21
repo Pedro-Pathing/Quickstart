@@ -1,15 +1,20 @@
 package org.firstinspires.ftc.teamcode.pedro.procedures;
 
+import com.pedropathing.drivetrain.Drivetrain;
+import com.pedropathing.localization.Localizer;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.localizers.PinpointConfig;
 import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.pedropathing.tuning.autotune.Inputs;
 import com.pedropathing.tuning.autotune.Procedure;
 import com.pedropathing.tuning.autotune.TuningOpMode;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.*;
+import java.util.function.Function;
 
 public class PinpointTuner extends Procedure {
     enum PodType {
@@ -17,8 +22,15 @@ public class PinpointTuner extends Procedure {
         FOUR_BAR,
         CUSTOM
     }
+    Function<HardwareMap, Drivetrain> drivetrainFunction;
+
     public PinpointTuner() {
         super("Pinpoint Tuner", "A procedure for tuning the Pinpoint localizer.");
+    }
+
+    public PinpointTuner(Function<HardwareMap, Drivetrain> drivetrainFunction) {
+        this();
+        this.drivetrainFunction = drivetrainFunction;
     }
 
     @Override
@@ -40,7 +52,22 @@ public class PinpointTuner extends Procedure {
         boolean forwardPodReversed = runOpMode(new PinpointForwardDirection(pinpointName.get(), podType.get(), customPodScalar));
         boolean strafePodReversed = runOpMode(new PinpointStrafeDirection(pinpointName.get(), podType.get(), customPodScalar));
 
-        List<Double> offsets = runOpMode(new PinpointOffsets(pinpointName.get(), podType.get(), customPodScalar, forwardPodReversed, strafePodReversed));
+        boolean automaticOffsets = false;
+        if (drivetrainFunction != null) {
+            Inputs inputsOffsets = inputs("Offsets Method", "Spin the robot automatically or rotate it by hand");
+            Inputs.Field<AutoOffsets.Method> offsetsMethod = inputsOffsets.e("Method", AutoOffsets.Method.class).withDefault(AutoOffsets.Method.AUTOMATIC);
+            awaitInputs(inputsOffsets);
+            automaticOffsets = offsetsMethod.get() == AutoOffsets.Method.AUTOMATIC;
+        }
+
+        Function<HardwareMap, Localizer> localizer = offsetsLocalizer(pinpointName.get(), podType.get(), customPodScalar, forwardPodReversed, strafePodReversed);
+        List<Double> offsets;
+        if (automaticOffsets) {
+            Vector2D center = runOpMode(new AutoOffsets(localizer, drivetrainFunction));
+            offsets = List.of(-center.y(), -center.x());
+        } else {
+            offsets = runOpMode(new PinpointOffsets(localizer));
+        }
 
         result("name", pinpointName.get());
 
@@ -66,6 +93,43 @@ public class PinpointTuner extends Procedure {
                 "    c.globalDistanceUnit.set(DistanceUnit.INCH);\n" +
                 "    c.offsetUnits.set(DistanceUnit.INCH);\n" +
                 "});");
+    }
+
+    static Function<HardwareMap, Localizer> offsetsLocalizer(String name, PodType podType, OptionalDouble customPodScalar, boolean forwardPodReversed, boolean strafePodReversed) {
+        return hardwareMap -> {
+            PinpointConfig config = new PinpointConfig(c -> {
+                c.name.set(name);
+                c.xPodDirection.set(forwardPodReversed ? GoBildaPinpointDriver.EncoderDirection.REVERSED : GoBildaPinpointDriver.EncoderDirection.FORWARD);
+                c.yPodDirection.set(strafePodReversed ? GoBildaPinpointDriver.EncoderDirection.REVERSED : GoBildaPinpointDriver.EncoderDirection.FORWARD);
+                if (customPodScalar.isPresent()) {
+                    c.encoderResolutionUnit.set(DistanceUnit.INCH);
+                    c.ticksPerUnit.set(OptionalDouble.of(customPodScalar.getAsDouble()));
+                    c.resetMode.set(PinpointLocalizer.ResetMode.RESET_AND_RECALIBRATE_IMU);
+                } else {
+                    c.podType.set(podType == PodType.SWING_ARM ? GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_SWINGARM_POD : GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+                }
+                c.xPodOffset.set(0.0);
+                c.yPodOffset.set(0.0);
+                c.globalDistanceUnit.set(DistanceUnit.INCH);
+                c.offsetUnits.set(DistanceUnit.INCH);
+            });
+            PinpointLocalizer localizer = new PinpointLocalizer(hardwareMap, config);
+            if (customPodScalar.isPresent()) {
+                localizer.reset();
+            }
+            return localizer;
+        };
+    }
+
+    static void zeroPose(Localizer localizer) {
+        localizer.setPose(Pose.zero());
+        long start = System.nanoTime();
+        do {
+            localizer.update();
+        } while ((Math.abs(localizer.pose().x()) > 0.5
+                || Math.abs(localizer.pose().y()) > 0.5
+                || Math.abs(localizer.pose().heading()) > 0.05)
+                && System.nanoTime() - start < 100000000L);
     }
 }
 
@@ -97,12 +161,23 @@ class PinpointCustomPodScalar extends TuningOpMode<Double> {
         localizer.setPose(new Pose(0, 0));
         Thread.sleep(1000);
         waitForStart();
-        localizer.setPose(Pose.zero());
-        localizer.update();
+        PinpointTuner.zeroPose(localizer);
+        double x = 0;
         while (!isStopRequested()) {
             localizer.update();
+            if (!isStopRequested()) {
+                x = localizer.pose().x();
+            }
         }
-        return Math.abs((localizer.pose().x() / distance));
+
+        if (Math.abs(x) < 100) {
+            throw new IllegalStateException("Push the robot forward " + distance + " inches (" + Math.round(x) + " ticks).");
+        }
+        double scalar = Math.abs(x / distance);
+        if (!Double.isFinite(scalar)) {
+            throw new IllegalStateException("Scalar " + scalar + " is not valid, check the push distance.");
+        }
+        return scalar;
     }
 }
 
@@ -140,14 +215,22 @@ class PinpointForwardDirection extends TuningOpMode<Boolean> {
         localizer.setPose(new Pose(0, 0));
         Thread.sleep(1000);
         waitForStart();
-        localizer.setPose(Pose.zero());
-        localizer.update();
+        PinpointTuner.zeroPose(localizer);
 
+        // Keep the last reading taken before Stop. After Stop the Pinpoint reports a reset
+        // pose (x = 0), so reading it afterwards always returns false (not reversed).
+        double x = 0;
         while (!isStopRequested()) {
             localizer.update();
+            if (!isStopRequested()) {
+                x = localizer.pose().x();
+            }
         }
 
-        return localizer.pose().x() < 0;
+        if (Math.abs(x) < 5) {
+            throw new IllegalStateException("Push the robot forward at least 5 inches (" + x + " in).");
+        }
+        return x < 0;
     }
 }
 
@@ -185,84 +268,59 @@ class PinpointStrafeDirection extends TuningOpMode<Boolean> {
         localizer.setPose(new Pose(0, 0));
         Thread.sleep(1000);
         waitForStart();
-        localizer.setPose(Pose.zero());
-        localizer.update();
+        PinpointTuner.zeroPose(localizer);
+        // Keep the last reading taken before Stop. After Stop the Pinpoint reports a reset
+        // pose (y = 0), so reading it afterwards always returns false (not reversed).
+        double y = 0;
         while (!isStopRequested()) {
             localizer.update();
+            if (!isStopRequested()) {
+                y = localizer.pose().y();
+            }
         }
 
-        return localizer.pose().y() < 0;
+        if (Math.abs(y) < 5) {
+            throw new IllegalStateException("Push the robot left at least 5 inches (" + y + " in).");
+        }
+        return y < 0;
     }
 }
 
 class PinpointOffsets extends TuningOpMode<List<Double>> {
-    String name;
-    PinpointTuner.PodType podType;
-    OptionalDouble customPodScalar =  OptionalDouble.empty();
-    boolean forwardPodReversed, strafePodReversed;
-    private Pose previous = Pose.zero();
+    Function<HardwareMap, Localizer> localizerFunction;
 
-    public PinpointOffsets(String name, PinpointTuner.PodType podType, OptionalDouble customPodScalar, Boolean forwardPodReversed, Boolean strafePodReversed) {
+    public PinpointOffsets(Function<HardwareMap, Localizer> localizerFunction) {
         super("Offsets Identification",
                 "Automatically identifies the offsets for your Pinpoint localizer. \n"
                         + "Spin your robot in place 180 degrees counterclockwise and then stop the Opmode",
                 true);
-        this.name = name;
-        this.podType = podType;
-        if (customPodScalar.isPresent()) {
-            this.customPodScalar = customPodScalar;
-        }
-        this.forwardPodReversed = forwardPodReversed;
-        this.strafePodReversed = strafePodReversed;
+        this.localizerFunction = localizerFunction;
     }
 
     @Override
     protected List<Double> runTuningOpMode() throws InterruptedException {
-        PinpointConfig config = new PinpointConfig(c -> {
-            c.name.set(name);
-            c.xPodDirection.set(forwardPodReversed ? GoBildaPinpointDriver.EncoderDirection.REVERSED : GoBildaPinpointDriver.EncoderDirection.FORWARD);
-            c.yPodDirection.set(strafePodReversed ? GoBildaPinpointDriver.EncoderDirection.REVERSED : GoBildaPinpointDriver.EncoderDirection.FORWARD);
-            if (customPodScalar.isPresent()) {
-                c.encoderResolutionUnit.set(DistanceUnit.INCH);
-                c.ticksPerUnit.set(OptionalDouble.of(customPodScalar.getAsDouble()));
-                c.resetMode.set(PinpointLocalizer.ResetMode.RESET_AND_RECALIBRATE_IMU);
-            } else {
-                c.podType.set(podType == PinpointTuner.PodType.SWING_ARM ? GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_SWINGARM_POD : GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-            }
-            c.xPodOffset.set(0.0);
-            c.yPodOffset.set(0.0);
-            c.globalDistanceUnit.set(DistanceUnit.INCH);
-            c.offsetUnits.set(DistanceUnit.INCH);
-        });
-        PinpointLocalizer localizer = new PinpointLocalizer(hardwareMap, config);
-        if (customPodScalar.isPresent()) {
-            localizer.reset();
-        }
+        Localizer localizer = localizerFunction.apply(hardwareMap);
         localizer.setPose(Pose.zero());
         localizer.update();
 
 
         Thread.sleep(1000);
         waitForStart();
-        localizer.setPose(Pose.zero());
-        localizer.update();
+        PinpointTuner.zeroPose(localizer);
 
-        localizer.setPose(Pose.zero());
-
+        Pose position = Pose.zero();
         while (!isStopRequested()) {
-            previous = localizer.pose();
             localizer.update();
+            if (!isStopRequested()) {
+                position = localizer.pose();
+            }
 
             telemetry.addData("heading", localizer.pose().heading());
             telemetry.addData("pose", localizer.pose());
-            telemetry.addData("previous", previous);
             telemetry.update();
         }
 
-        if (localizer.pose().x() != Pose.zero().x() || localizer.pose().y() != Pose.zero().y()) {
-            previous =  localizer.pose();
-        }
-
-        return List.of(((-previous.y()) / 2.0), ((-previous.x()) / 2.0));
+        Vector2D offset = AutoOffsets.turnOffset(position);
+        return List.of(offset.y(), offset.x());
     }
 }
