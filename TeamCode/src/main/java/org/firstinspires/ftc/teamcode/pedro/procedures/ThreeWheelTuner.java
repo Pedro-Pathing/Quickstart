@@ -139,10 +139,9 @@ public class ThreeWheelTuner extends Procedure {
     }
 
     private List<Double> measure(String pod, double distance) throws InterruptedException {
-        ThreeWheelResolution stage = new ThreeWheelResolution(pod, distance);
-        List<Double> measured = runOpMode(stage);
+        List<Double> measured = runOpMode(new ThreeWheelResolution(pod, distance));
         if (measured == null) {
-            abort(pod + " encoder measured " + Math.round(stage.movement) + " ticks. Check the encoder name and port, complete the push, then press Stop.");
+            abort(pod + " stage ended without a nonzero measurement. Check the displayed ticks, complete the push, then press Stop.");
             return null;
         }
         return measured;
@@ -190,7 +189,6 @@ class ThreeWheelResolution extends TuningOpMode<List<Double>> {
 
     String pod;
     double distance;
-    double movement;
 
     ThreeWheelResolution(String pod, double distance) {
         super(pod + " Encoder Resolution and Direction",
@@ -206,16 +204,19 @@ class ThreeWheelResolution extends TuningOpMode<List<Double>> {
                 Encoder.FORWARD, Encoder.FORWARD, Encoder.FORWARD);
         ThreeWheelLocalizer localizer = ThreeWheelTuner.localizer(hardwareMap, config);
         localizer.setPose(new Pose(0, 0));
+        Pose position = null;
 
         waitForStart();
         while (!isStopRequested()) {
             localizer.update();
-            if (!isStopRequested()) {
-                movement = pod.equals("Strafe") ? localizer.pose().y() : localizer.pose().x();
-            }
+            position = localizer.pose();
         }
 
-        if (Math.abs(movement) < 50) {
+        if (position == null) {
+            return null;
+        }
+        double movement = pod.equals("Strafe") ? position.y() : position.x();
+        if (movement == 0.0) {
             return null;
         }
         return List.of(Math.abs(movement / distance), movement < 0 ? Encoder.REVERSE : Encoder.FORWARD);
@@ -256,12 +257,10 @@ class ThreeWheelOffsets extends TuningOpMode<List<Double>> {
         waitForStart();
         while (!isStopRequested()) {
             localizer.update();
-            if (!isStopRequested()) {
-                position = localizer.pose();
-            }
+            position = localizer.pose();
         }
 
-        if (position == null || Math.abs(position.x() / Math.PI) < 0.25) {
+        if (position == null) {
             return null;
         }
         return List.of(-position.x() / Math.PI, position.y() / Math.PI);
