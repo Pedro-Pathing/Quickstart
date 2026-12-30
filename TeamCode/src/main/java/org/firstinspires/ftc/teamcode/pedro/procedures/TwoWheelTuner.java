@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import java.util.List;
 import java.util.function.Function;
 
+
 public class TwoWheelTuner extends Procedure {
 
     Function<HardwareMap, Drivetrain> drivetrainFunction;
@@ -226,15 +227,18 @@ class TwoWheelForwardResolution extends TuningOpMode<Double> {
         );
 
         TwoWheelLocalizer localizer = new TwoWheelLocalizer(hardwareMap, config);
+
+        waitForStart();
+
         localizer.setPose(new Pose(0, 0));
         Pose position = null;
 
-        waitForStart();
         while (!isStopRequested()) {
             localizer.update();
             position = localizer.pose();
             telemetry.addData("heading", localizer.pose().heading());
             telemetry.addData("pose", localizer.pose());
+            telemetry.addData("ticksPerInch", position.x() / distance);
             telemetry.update();
         }
 
@@ -273,13 +277,19 @@ class TwoWheelStrafeResolution extends TuningOpMode<Double> {
         );
 
         TwoWheelLocalizer localizer = new TwoWheelLocalizer(hardwareMap, config);
+
+        waitForStart();
+
         localizer.setPose(new Pose(0, 0));
         Pose position = null;
 
-        waitForStart();
         while (!isStopRequested()) {
             localizer.update();
             position = localizer.pose();
+            telemetry.addData("heading", localizer.pose().heading());
+            telemetry.addData("pose", localizer.pose());
+            telemetry.addData("ticksPerInch", position.y() / distance);
+            telemetry.update();
         }
 
         if (position == null || position.y() == 0.0) {
@@ -320,9 +330,9 @@ class TwoWheelForwardDirection extends TuningOpMode<Boolean> {
         );
 
         TwoWheelLocalizer localizer = new TwoWheelLocalizer(hardwareMap, config);
+        waitForStart();
         localizer.setPose(new Pose(0, 0));
 
-        waitForStart();
         double x = 0;
         while (!isStopRequested()) {
             localizer.update();
@@ -369,9 +379,9 @@ class TwoWheelStrafeDirection extends TuningOpMode<Boolean> {
         );
 
         TwoWheelLocalizer localizer = new TwoWheelLocalizer(hardwareMap, config);
+        waitForStart();
         localizer.setPose(new Pose(0, 0));
 
-        waitForStart();
         double y = 0;
         while (!isStopRequested()) {
             localizer.update();
@@ -428,10 +438,11 @@ class TwoWheelOffsets extends TuningOpMode<List<Double>> {
         );
 
         TwoWheelLocalizer localizer = new TwoWheelLocalizer(hardwareMap, config);
+
+        waitForStart();
         localizer.setPose(Pose.zero());
         localizer.update();
 
-        waitForStart();
 
         localizer.setPose(Pose.zero());
         Pose position = Pose.zero();
